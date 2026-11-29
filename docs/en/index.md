@@ -53,7 +53,7 @@ particle inside a rotating drum, and record movies — all in a web browser, wit
 
     ---
 
-    Frame-exact MP4 export over a range of time steps (with camera orbit and overlays),
+    Frame-exact MP4 or animated GIF export over a range of time steps (with camera orbit and overlays),
     or real-time recording of your flight.
 
     [:octicons-arrow-right-24: Making movies](movies.md)

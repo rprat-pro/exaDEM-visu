@@ -31,7 +31,7 @@ icon: lucide/life-buoy
 
 ??? question "Le bouton d'export MP4 indique que WebCodecs manque"
     Utiliser Chrome ou Edge (ou un Firefox récent). L'enregistrement libre (++m++) marche dans plus de navigateurs
-    et produit du WebM quand le MP4 n'est pas disponible.
+    et produit du WebM quand le MP4 n'est pas disponible. L'export GIF (*Format* = *GIF*) marche dans tous les navigateurs.
 
 ??? question "Des particules dépassent d'une paroi de driver"
     Les drivers comme les cylindres sont écrits en maillages polygonaux : leurs facettes planes sont légèrement à

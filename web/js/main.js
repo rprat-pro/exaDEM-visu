@@ -5,7 +5,7 @@ import { ServerSource, LocalSource, findSeries, dirname, normalize } from './sou
 import { parseParallelSources } from './vtk.js';
 import { parseShapes } from './shapes.js';
 import { COLORMAPS, lut, categorical, gradientCSS } from './colormaps.js';
-import { Compositor, LiveRecorder, exportMovie, canExportMP4, download } from './film.js';
+import { Compositor, LiveRecorder, exportMovie, canExportMP4, download, GIF_MAX_FPS } from './film.js';
 import { uniforms, setClipping, buildParticleObjects, applyColors, setPickMode, disposeParticleObjects, updateSphereLighting } from './particles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +68,8 @@ const S = {
   filmOrbit: 0,
   filmOverlay: true,
   filmQuality: 'haute',
+  filmFormat: 'MP4',
+  gifWidth: 640,
   speedExp: 0,
   fov: 75,
 };
@@ -561,14 +563,22 @@ function buildGUI() {
   tc.add(S, 'cacheFrames', 2, 40, 1).name('Cache (pas)');
 
   const mc = gui.addFolder('Film');
+  mc.add(S, 'filmFormat', ['MP4', 'GIF']).name('Format').onChange(() => syncFormat());
   guiFilmFrom = mc.add(S, 'filmFrom', 0, Math.max(1, steps.length - 1), 1).name('Du pas n°').listen();
   guiFilmTo = mc.add(S, 'filmTo', 0, Math.max(1, steps.length - 1), 1).name('Au pas n°').listen();
   mc.add(S, 'filmStepsPerSec', 0.25, 30, 0.25).name('Pas de temps / s');
   mc.add(S, 'filmFps', [24, 25, 30, 50, 60]).name('Images / s vidéo');
   mc.add(S, 'filmOrbit', -90, 90, 1).name('Rotation caméra (°/s)');
-  mc.add(S, 'filmQuality', ['normale', 'haute', 'très haute']).name('Qualité');
+  const guiQuality = mc.add(S, 'filmQuality', ['normale', 'haute', 'très haute']).name('Qualité');
+  const guiGifW = mc.add(S, 'gifWidth', { '320 px': 320, '480 px': 480, '640 px': 640, '800 px': 800, '1024 px': 1024, 'fenêtre': 0 }).name('Largeur GIF');
   mc.add(S, 'filmOverlay').name('Incruster pas + légende');
-  mc.add({ go: () => startExport() }, 'go').name('🎬 Exporter le film (MP4)');
+  const guiExport = mc.add({ go: () => startExport() }, 'go');
+  const syncFormat = () => {
+    const gif = S.filmFormat === 'GIF';
+    guiQuality.show(!gif); guiGifW.show(gif);
+    guiExport.name(`🎬 Exporter le film (${S.filmFormat})`);
+  };
+  syncFormat();
   mc.add({ go: () => toggleLiveRecording() }, 'go').name('⏺ Enregistrement libre (M)');
   mc.close();
 
@@ -804,12 +814,13 @@ function orbitCamera(angle) {
 
 async function startExport() {
   if (exporting || !current) return;
-  if (!canExportMP4()) { flash('Export MP4 impossible : WebCodecs absent (utiliser Chrome/Edge), essaie l\'enregistrement libre (M)'); return; }
+  const gif = S.filmFormat === 'GIF';
+  if (!gif && !canExportMP4()) { flash('Export MP4 impossible : WebCodecs absent (utiliser Chrome/Edge) : choisir le format GIF ou l\'enregistrement libre (M)'); return; }
   if (live.active) await toggleLiveRecording();
   if (playing) togglePlay();
   const from = Math.round(S.filmFrom), to = Math.round(S.filmTo), dir = to >= from ? 1 : -1;
   const nSteps = Math.abs(to - from) + 1;
-  const fps = +S.filmFps;
+  const fps = gif ? Math.min(+S.filmFps, GIF_MAX_FPS) : +S.filmFps;
   const holdFrames = Math.max(1, Math.round(fps / S.filmStepsPerSec));
   exporting = true; cancelExport = false;
   const panel = $('film-progress');
@@ -819,6 +830,7 @@ async function startExport() {
   const t0 = performance.now();
   try {
     const res = await exportMovie({
+      format: gif ? 'gif' : 'mp4', gifWidth: +S.gifWidth,
       compositor, fps, holdFrames, nSteps,
       quality: { normale: 0.1, haute: 0.2, 'très haute': 0.4 }[S.filmQuality],
       gotoStep: (k) => showFrame(from + dir * k),
@@ -831,9 +843,9 @@ async function startExport() {
         $('film-text').textContent = `${done}/${total} images · reste ~${Math.ceil(rest)} s`;
       },
     });
-    window.__exadem.lastFilm = res && { frames: res.frames, size: res.blob.size, w: res.width, h: res.height };
+    window.__exadem.lastFilm = res && { frames: res.frames, size: res.blob.size, w: res.width, h: res.height, ext: res.ext };
     if (res) {
-      download(res.blob, `exadem_${steps[from]}-${steps[to]}.mp4`);
+      download(res.blob, `exadem_${steps[from]}-${steps[to]}.${res.ext}`);
       flash(`Film enregistré : ${res.frames} images ${res.width}×${res.height}, ${(res.blob.size / 1e6).toFixed(1)} Mo` + (cancelExport ? ' (interrompu)' : ''));
     }
   } catch (e) { showError(e); }

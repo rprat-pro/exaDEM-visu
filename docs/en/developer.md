@@ -15,7 +15,7 @@ web/js/particles.js   rounded templates, sphere impostors, shaders, picking mate
 web/js/worker.js      parsing of VTU / VTP / dumps, orientation fitting (Web Worker)
 web/js/vtk.js         XML VTK and legacy VTK readers
 web/js/shapes.js      .shp reader
-web/js/film.js        MP4 export (WebCodecs + mp4-muxer), free recording, overlays
+web/js/film.js        MP4 (WebCodecs + mp4-muxer) and GIF (gifenc) export, free recording, overlays
 web/js/sources.js     data sources (server / local folder), time series detection
 web/js/colormaps.js   colormaps and categorical colours
 ```

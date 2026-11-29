@@ -1,10 +1,11 @@
 // Movie making:
-//  - exportMovie(): frame-exact MP4 (H.264) through WebCodecs + mp4-muxer, stepping through the time steps
+//  - exportMovie(): frame-exact MP4 (H.264, WebCodecs + mp4-muxer) or animated GIF (gifenc), stepping through the time steps
 //  - LiveRecorder: real-time capture of what is on screen (MediaRecorder, MP4 or WebM)
 // Both record a composite canvas = WebGL canvas + optional overlay (dataset, step, color legend).
 import { lut, categorical } from './colormaps.js';
 
 const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/+esm';
+const GIFENC_URL = 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm';
 
 export class Compositor {
   constructor(glCanvas) {
@@ -84,51 +85,108 @@ async function pickCodec(width, height, fps, bitrate) {
 
 export function canExportMP4() { return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined'; }
 
+/** H.264 encoder writing an MP4 file in memory */
+async function mp4Sink(width, height, fps, quality) {
+  const { Muxer, ArrayBufferTarget } = await import(MUXER_URL);
+  const bitrate = Math.round(width * height * fps * (quality || 0.2));
+  const cfg = await pickCodec(width, height, fps, bitrate);
+  if (!cfg) throw new Error(`H.264 non supporté par ce navigateur en ${width}×${height}`);
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
+  let error = null;
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { error = e; } });
+  enc.configure(cfg);
+  return {
+    get error() { return error; },
+    async add(canvas, n) {
+      const vf = new VideoFrame(canvas, { timestamp: Math.round(n * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(vf, { keyFrame: n % (2 * fps) === 0 });
+      vf.close();
+      while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 5));
+    },
+    async finish(n) {
+      await enc.flush();
+      enc.close();
+      if (error) throw error;
+      if (!n) return null;
+      muxer.finalize();
+      return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    },
+    close() { if (enc.state !== 'closed') enc.close(); },
+  };
+}
+
+/** animated GIF: each frame is downscaled to width×height and quantized to its own 256-colour palette */
+async function gifSink(width, height, fps) {
+  const { GIFEncoder, quantize, applyPalette } = await import(GIFENC_URL);
+  const gif = GIFEncoder();
+  const small = document.createElement('canvas');
+  small.width = width; small.height = height;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  // GIF delays are in 1/100 s: accumulate so that the average frame rate is exact
+  const cs = (n) => Math.round(n * 100 / fps);
+  return {
+    error: null,
+    async add(canvas, n) {
+      ctx.drawImage(canvas, 0, 0, width, height);
+      const { data } = ctx.getImageData(0, 0, width, height);
+      const palette = quantize(data, 256);
+      gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: 10 * (cs(n + 1) - cs(n)) });
+      if (n % 4 === 3) await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
+    },
+    async finish(n) {
+      if (!n) return null;
+      gif.finish();
+      return new Blob([gif.bytesView()], { type: 'image/gif' });
+    },
+    close() {},
+  };
+}
+
+/** GIF players clamp delays below 2/100 s: 50 images/s at most */
+export const GIF_MAX_FPS = 50;
+
 /**
  * Frame-exact export.
- * opts: { compositor, fps, holdFrames, nSteps, gotoStep(i): Promise, renderFrame(videoFrameIndex), overlay(): object|null,
- *         onProgress(done, total), isCancelled(): bool, quality }
+ * opts: { format: 'mp4'|'gif', compositor, fps, holdFrames, nSteps, gotoStep(i): Promise, renderFrame(videoFrameIndex),
+ *         overlay(): object|null, onProgress(done, total), isCancelled(): bool, quality (mp4), gifWidth (gif, 0 = window) }
  */
 export async function exportMovie(opts) {
   const { compositor, fps, holdFrames, nSteps } = opts;
-  const { Muxer, ArrayBufferTarget } = await import(MUXER_URL);
+  const gif = opts.format === 'gif';
   compositor.resize();
   compositor.lockSize = true;
-  const { width, height } = compositor.canvas;
-  const bitrate = Math.round(width * height * fps * (opts.quality || 0.2));
-  const cfg = await pickCodec(width, height, fps, bitrate);
-  if (!cfg) { compositor.lockSize = false; throw new Error(`H.264 non supporté par ce navigateur en ${width}×${height}`); }
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
-  let encError = null;
-  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encError = e; } });
-  enc.configure(cfg);
+  let { width, height } = compositor.canvas;
+  if (gif && opts.gifWidth && opts.gifWidth < width) {
+    height = Math.max(2, Math.round(height * opts.gifWidth / width));
+    width = opts.gifWidth;
+  }
+  let sink;
+  try {
+    sink = gif ? await gifSink(width, height, fps) : await mp4Sink(width, height, fps, opts.quality);
+  } catch (e) { compositor.lockSize = false; throw e; }
   const total = nSteps * holdFrames;
-  let n = 0;
+  let n = 0, blob = null;
   try {
     for (let s = 0; s < nSteps; s++) {
       await opts.gotoStep(s);
       for (let k = 0; k < holdFrames; k++) {
-        if (opts.isCancelled() || encError) break;
+        if (opts.isCancelled() || sink.error) break;
         opts.renderFrame(n);
         compositor.draw(opts.overlay());
-        const vf = new VideoFrame(compositor.canvas, { timestamp: Math.round(n * 1e6 / fps), duration: Math.round(1e6 / fps) });
-        enc.encode(vf, { keyFrame: n % (2 * fps) === 0 });
-        vf.close();
+        await sink.add(compositor.canvas, n);
         n++;
-        while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 5));
       }
       opts.onProgress(n, total);
-      if (opts.isCancelled() || encError) break;
+      if (opts.isCancelled() || sink.error) break;
     }
-    await enc.flush();
+    blob = await sink.finish(n);
   } finally {
     compositor.lockSize = false;
-    if (enc.state !== 'closed') enc.close();
+    sink.close();
   }
-  if (encError) throw encError;
-  if (n === 0) return null;
-  muxer.finalize();
-  return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), frames: n, width, height };
+  if (!blob) return null;
+  return { blob, frames: n, width, height, ext: gif ? 'gif' : 'mp4' };
 }
 
 export class LiveRecorder {

@@ -54,7 +54,7 @@ enregistre des films. Tout se passe dans le navigateur, sans rien installer d'au
 
     ---
 
-    Export MP4 image par image sur une plage de pas de temps (rotation de caméra, incrustations), ou
+    Export MP4 ou GIF animé image par image sur une plage de pas de temps (rotation de caméra, incrustations), ou
     enregistrement en temps réel de votre vol.
 
     [:octicons-arrow-right-24: Faire un film](movies.md)

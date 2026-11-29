@@ -45,16 +45,16 @@ The application interface is in French; the [documentation](https://rprat-pro.gi
 
 Two ways, in the settings panel, **Film** folder:
 
-- **🎬 Exporter le film (MP4)** (export the movie): walks through the chosen time steps (from n° … to n° …) and encodes an H.264 video, frame by frame. The timing is exact whatever the file loading time. Available settings:
+- **🎬 Exporter le film** (export the movie): walks through the chosen time steps (from n° … to n° …) and encodes them frame by frame, as an **MP4** (H.264) video or an **animated GIF** (*Format*). The timing is exact whatever the file loading time. Available settings:
   - time steps per second of video;
   - video frame rate (24 to 60);
   - automatic camera orbit around the scene (°/s);
-  - quality;
+  - quality (MP4) or image width (GIF, 320–1024 px or window size);
   - overlay of the run name, the time step and the colour legend.
 
   The movie starts from the current camera. If a particle is followed (`V`), the camera follows it during the whole movie. A progress bar lets you stop the export, and the part already encoded is still saved.
   For a fixed colour scale over the whole movie, uncheck *Échelle auto* (automatic range) and set Min/Max.
-  Requires WebCodecs (Chrome / Edge; recent Firefox).
+  MP4 requires WebCodecs (Chrome / Edge; recent Firefox); GIF works in every browser. A GIF has 256 colours per frame and is much heavier than an MP4: keep it short and small.
 - **⏺ Enregistrement libre** (free recording, key `M`): records in real time what is displayed while you fly (MP4 when the browser supports it, WebM otherwise). Press `M` again to stop and download.
 
 The video has the size of the window: maximise the browser or go full screen (`F11`) before recording.
@@ -95,7 +95,7 @@ web/js/particles.js   rounded templates, sphere impostors, shaders, picking
 web/js/worker.js      VTU/VTP/dump parsing + data preparation (Web Worker)
 web/js/vtk.js         XML / legacy VTK readers
 web/js/shapes.js      .shp shape file reader
-web/js/film.js        MP4 export (WebCodecs + mp4-muxer), free recording, overlays
+web/js/film.js        MP4 (WebCodecs + mp4-muxer) and GIF (gifenc) export, free recording, overlays
 web/js/sources.js     data sources (server / local folder), time series detection
 web/js/colormaps.js   colormaps and categorical colours
 ```

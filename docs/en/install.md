@@ -9,7 +9,7 @@ icon: lucide/rocket
 - **Python 3** (standard library only) to run the small local server.
 - A recent **web browser with WebGL 2**: Chrome, Edge or Firefox. Chrome or Edge are recommended for the MP4
   export (WebCodecs).
-- An **Internet connection on first load**: three.js (and, for movies, the MP4 muxer) are loaded from the
+- An **Internet connection on first load**: three.js (and, for movies, the MP4 muxer and GIF encoder) are loaded from the
   jsDelivr CDN, then cached by the browser.
 
 Nothing has to be compiled or installed.

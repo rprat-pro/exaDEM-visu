@@ -30,7 +30,7 @@ icon: lucide/life-buoy
 
 ??? question "The MP4 export button says WebCodecs is missing"
     Use Chrome or Edge (or a recent Firefox). The free recording (++m++) works in more browsers and produces WebM
-    when MP4 is not available.
+    when MP4 is not available. The GIF export (*Format* = *GIF*) works in every browser.
 
 ??? question "Particles poke out of a driver wall"
     Drivers such as cylinders are written as polygonal meshes: their flat facets lie slightly inside the true

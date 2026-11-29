@@ -15,7 +15,7 @@ web/js/particles.js   gabarits arrondis, impostors sphériques, shaders, matéri
 web/js/worker.js      lecture des VTU / VTP / dumps, ajustement des orientations (Web Worker)
 web/js/vtk.js         lecteurs VTK XML et VTK legacy
 web/js/shapes.js      lecteur des .shp
-web/js/film.js        export MP4 (WebCodecs + mp4-muxer), enregistrement libre, incrustations
+web/js/film.js        export MP4 (WebCodecs + mp4-muxer) et GIF (gifenc), enregistrement libre, incrustations
 web/js/sources.js     sources de données (serveur / dossier local), détection des séries temporelles
 web/js/colormaps.js   palettes et couleurs de catégories
 ```
