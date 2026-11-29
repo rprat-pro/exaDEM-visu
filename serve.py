@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Local server for the exaDEM first-person viewer.
+
+    python3 serve.py <dossier_de_sortie> [--port 8000] [--host 127.0.0.1]
+
+<dossier_de_sortie> is typically .../ParaviewOutputFiles (or the run directory that
+contains it). The viewer is then available at http://localhost:8000/ .
+Without a folder, the page lets you pick one from the browser.
+"""
+import argparse
+import http.server
+import json
+import os
+import posixpath
+import socketserver
+import sys
+import urllib.parse
+import webbrowser
+
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+EXTS = (".pvtu", ".pvtp", ".vtu", ".vtp", ".vtk")
+
+
+def list_files(root):
+    out = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for f in files:
+            if f.lower().endswith(EXTS):
+                out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+    return sorted(out)
+
+
+def make_handler(data_root):
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=WEB, **kw)
+
+        def log_message(self, fmt, *args):
+            if "--verbose" in sys.argv:
+                super().log_message(fmt, *args)
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/api/files":
+                files = list_files(data_root) if data_root else []
+                body = json.dumps({"root": os.path.basename(os.path.normpath(data_root or "")), "files": files}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            super().do_GET()
+
+        def translate_path(self, path):
+            path = urllib.parse.unquote(urllib.parse.urlparse(path).path)
+            if data_root and path.startswith("/data/"):
+                rel = posixpath.normpath(path[len("/data/"):]).lstrip("/")
+                full = os.path.realpath(os.path.join(data_root, rel))
+                if full == data_root or full.startswith(data_root + os.sep):
+                    return full
+                return os.path.join(data_root, "__forbidden__")
+            return super().translate_path(path)
+
+    return Handler
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("data", nargs="?", help="dossier contenant les sorties ParaView d'exaDEM")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args()
+
+    root = None
+    if args.data:
+        root = os.path.realpath(args.data)
+        if not os.path.isdir(root):
+            sys.exit(f"Dossier introuvable : {args.data}")
+        n = len(list_files(root))
+        print(f"Données : {root} ({n} fichiers VTK)")
+
+    socketserver.TCPServer.allow_reuse_address = True
+    srv = http.server.ThreadingHTTPServer((args.host, args.port), make_handler(root))
+    url = f"http://localhost:{args.port}/"
+    print(f"Visualiseur : {url}   (Ctrl+C pour arrêter)")
+    if not args.no_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

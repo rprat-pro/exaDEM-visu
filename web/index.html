@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>exaDEM FPS</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="crosshair"></div>
+
+  <div id="hud-top" class="hud">
+    <div id="dataset">—</div>
+    <div id="info"></div>
+    <div id="cam"></div>
+    <div id="follow-label" class="hidden">🎥 caméra attachée à la particule (V pour détacher)</div>
+  </div>
+
+  <div id="target" class="hud panel hidden"></div>
+  <div id="target-pinned" class="hud panel hidden"></div>
+
+  <div id="colorbar" class="hud panel hidden">
+    <div id="cb-title"></div>
+    <div id="cb-grad"></div>
+    <div class="cb-labels"><span id="cb-min"></span><span id="cb-max"></span></div>
+  </div>
+
+  <div id="timeline" class="hud panel">
+    <button id="play" title="Lecture / pause (P)">▶</button>
+    <input id="timeline-slider" type="range" min="0" max="0" value="0">
+    <span id="step-label"></span>
+  </div>
+
+  <div id="rec" class="hud hidden">● REC</div>
+  <div id="film-progress" class="panel hidden">
+    <div class="ttl">🎬 Export du film</div>
+    <div class="track"><div id="film-bar"></div></div>
+    <div class="row"><span id="film-text"></span><button id="film-cancel">Arrêter</button></div>
+  </div>
+  <div id="flash"></div>
+  <div id="loading" class="hidden">chargement…</div>
+
+  <div id="help" class="overlay">
+    <div class="card">
+      <h1>exaDEM <span>FPS</span></h1>
+      <p class="click">Cliquer pour entrer dans la simulation</p>
+      <div class="keys">
+        <div><kbd>Z Q S D</kbd> / <kbd>W A S D</kbd> se déplacer</div>
+        <div><kbd>Espace</kbd> / <kbd>E</kbd> monter · <kbd>C</kbd> / <kbd>A</kbd>(azerty) descendre</div>
+        <div><kbd>Maj</kbd> sprint · <kbd>molette</kbd> ou <kbd>1</kbd>…<kbd>9</kbd> vitesse</div>
+        <div><kbd>←</kbd> <kbd>→</kbd> pas de temps · <kbd>P</kbd> lecture/pause · <kbd>Début</kbd>/<kbd>Fin</kbd></div>
+        <div><kbd>clic</kbd> sélectionner la particule visée · <kbd>V</kbd> suivre la sélection · <kbd>T</kbd> s'y téléporter</div>
+        <div><kbd>G</kbd> changer de champ coloré · <kbd>K</kbd> coupe · <kbd>F</kbd> brouillard · <kbd>L</kbd> lampe</div>
+        <div><kbd>M</kbd> filmer (enregistrement libre) · export MP4 des pas de temps dans le panneau « Film »</div>
+        <div><kbd>I</kbd> capture d'écran · <kbd>H</kbd> masquer l'interface · <kbd>R</kbd> recentrer · <kbd>Échap</kbd> menu</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="splash" class="overlay">
+    <div class="card">
+      <h1>exaDEM <span>FPS</span></h1>
+      <p>Choisis le dossier <code>ParaviewOutputFiles</code> d'un calcul (ou glisse-le ici).</p>
+      <label class="btn">Choisir un dossier<input id="pick-folder" type="file" webkitdirectory multiple hidden></label>
+      <p class="small">Ou lance <code>python3 serve.py &lt;dossier&gt;</code> pour le charger automatiquement.</p>
+      <p id="splash-error"></p>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
