@@ -911,7 +911,7 @@ function tick() {
   if (live.active) compositor.draw(filmOverlay());
 }
 tick();
-window.__exadem = { renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries }; // debug console access
+window.__exadem = { renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries, select }; // debug console access
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

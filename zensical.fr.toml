@@ -1,0 +1,112 @@
+# Documentation (fr). Build both languages with: scripts/docs.sh build
+[project]
+dev_addr = "127.0.0.1:8000"
+site_name = "exaDEM-visu"
+site_description = "Visualiseur à la première personne, façon jeu vidéo, pour les simulations exaDEM (sphéro-polyèdres)"
+site_url = "https://rprat-pro.github.io/exaDEM-visu/fr/"
+repo_url = "https://github.com/rprat-pro/exaDEM-visu"
+repo_name = "rprat-pro/exaDEM-visu"
+copyright = "Copyright &copy; 2026 exaDEM-visu developers"
+docs_dir = "docs/fr"
+site_dir = "site/fr"
+use_directory_urls = false
+nav = [
+    {"Accueil" = "index.md"},
+    {"Prise en main" = "install.md"},
+    {"Guide utilisateur" = [
+        "interface.md",
+        "data.md",
+        "visualisation.md",
+        "inspect.md",
+        "movies.md"
+    ]},
+    {"Fonctionnement" = "internals.md"},
+    {"Dépannage" = "troubleshooting.md"},
+    {"Guide développeur" = "developer.md"},
+    {"English" = "https://rprat-pro.github.io/exaDEM-visu/en/#switch-lang-en"}
+]
+
+extra_javascript = [
+    "javascripts/lang.js",
+    "javascripts/mathjax.js",
+    "https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"
+]
+extra_css = ["styles/extra.css"]
+
+[project.extra]
+alternate = [
+  { name = "English", link = "../en/", lang = "en" },
+  { name = "Français", link = "../fr/", lang = "fr" },
+]
+
+[project.theme]
+language = "fr"
+logo = "images/logo.svg"
+favicon = "images/logo.svg"
+features = [
+    "content.code.annotate",
+    "content.code.copy",
+    "content.code.select",
+    "content.tabs.link",
+    "content.tooltips",
+    "search.highlight",
+    "navigation.footer",
+    "navigation.top",
+    "navigation.tabs",
+    "navigation.tabs.sticky",
+    "navigation.tracking",
+    "navigation.sections",
+    "navigation.indexes",
+    "toc.follow"
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Passer en mode clair"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "deep orange"
+accent = "amber"
+toggle.icon = "lucide/sun"
+toggle.name = "Passer en mode sombre"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "deep orange"
+accent = "amber"
+toggle.icon = "lucide/moon"
+toggle.name = "Suivre le système"
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.pymdownx.details]
+[project.markdown_extensions.tables]
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }
+]
+[project.markdown_extensions.pymdownx.emoji]
+emoji_index = "zensical.extensions.emoji.twemoji"
+emoji_generator = "zensical.extensions.emoji.to_svg"
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+[project.markdown_extensions.pymdownx.keys]
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+use_pygments = true
+[project.markdown_extensions.pymdownx.arithmatex]
+generic = true
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.footnotes]
+[project.markdown_extensions.def_list]
+[project.markdown_extensions.toc]
+toc_depth = 3
+permalink = true

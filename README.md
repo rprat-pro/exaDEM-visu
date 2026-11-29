@@ -3,6 +3,8 @@
 Visualiseur « jeu vidéo à la première personne » pour les sorties ParaView d'exaDEM :
 on se promène en vol libre au milieu des sphéro-polyèdres, on remonte le temps, on vise un grain pour lire ses champs, et on peut même accrocher la caméra à une particule.
 
+📖 **Documentation** (français / English) : <https://rprat-pro.github.io/exaDEM-visu/>
+
 ## Lancement
 
 ```bash
@@ -92,4 +94,14 @@ web/js/worker.js    parsing VTU/VTP/dump + préparation des données (Web Worker
 web/js/vtk.js       lecteurs VTK XML / legacy
 web/js/shapes.js    lecteur des fichiers de formes .shp
 web/js/film.js      export MP4 (WebCodecs + mp4-muxer), enregistrement libre, incrustations
+```
+
+## Documentation
+
+Sources dans [docs/](docs/) (Zensical, `docs/fr` et `docs/en` avec les mêmes noms de fichiers ; ressources communes dans `docs/_shared`). Le site est construit et déployé sur GitHub Pages par la CI ([.github/workflows/docs.yml](.github/workflows/docs.yml)).
+
+```bash
+python3 -m venv .venv-docs && .venv-docs/bin/pip install -r requirements-docs.txt
+ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh serve fr   # aperçu en direct
+ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh build      # construit site/
 ```
