@@ -3,8 +3,8 @@
 
     python3 serve.py <dossier_de_sortie> [--port 8000] [--host 127.0.0.1]
 
-<dossier_de_sortie> is typically .../ParaviewOutputFiles (or the run directory that
-contains it). The viewer is then available at http://localhost:8000/ .
+<dossier_de_sortie> is the run directory (or its ParaviewOutputFiles / CheckpointFiles
+sub-directory): ParaView outputs (.pvtu...) and/or binary dumps (.dump) + shape file (.shp). The viewer is then available at http://localhost:8000/ .
 Without a folder, the page lets you pick one from the browser.
 """
 import argparse
@@ -18,7 +18,7 @@ import urllib.parse
 import webbrowser
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-EXTS = (".pvtu", ".pvtp", ".vtu", ".vtp", ".vtk")
+EXTS = (".pvtu", ".pvtp", ".vtu", ".vtp", ".vtk", ".dump", ".shp")
 
 
 def list_files(root):
@@ -84,8 +84,14 @@ def main():
         root = os.path.realpath(args.data)
         if not os.path.isdir(root):
             sys.exit(f"Dossier introuvable : {args.data}")
+        # given ParaviewOutputFiles (or CheckpointFiles): serve the whole run directory, so that
+        # dumps, shape files and ParaView outputs are all available
+        parent = os.path.dirname(root)
+        if os.path.basename(root) in ("ParaviewOutputFiles", "CheckpointFiles") and any(
+                os.path.isdir(os.path.join(parent, d)) for d in ("ParaviewOutputFiles", "CheckpointFiles")):
+            root = parent
         n = len(list_files(root))
-        print(f"Données : {root} ({n} fichiers VTK)")
+        print(f"Données : {root} ({n} fichiers)")
 
     socketserver.TCPServer.allow_reuse_address = True
     srv = http.server.ThreadingHTTPServer((args.host, args.port), make_handler(root))

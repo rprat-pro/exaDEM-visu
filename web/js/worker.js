@@ -1,5 +1,5 @@
 // Parsing / geometry building off the main thread.
-import { parseXMLVTK, parseLegacyVTK } from './vtk.js';
+import { parseXMLVTK, parseLegacyVTK, inflate } from './vtk.js';
 
 async function readText(ref) {
   if (typeof ref === 'string') {
@@ -76,6 +76,15 @@ async function buildParticles(files) {
   for (const f of files) {
     const vtk = await parseXMLVTK(await readText(f));
     pieces.push(...vtk.pieces);
+  }
+  // sphere simulations write point clouds (.vtp): one particle (sphere of radius "radius") per point
+  for (const p of pieces) {
+    if (p.nCells === 0 && p.nPoints > 0 && !p.Cells.connectivity) {
+      const n = p.nPoints;
+      p.nCells = n;
+      p.cellData = p.pointData;
+      p.Cells = { connectivity: { data: Float64Array.from({ length: n }, (_, i) => i) }, offsets: { data: Float64Array.from({ length: n }, (_, i) => i + 1) } };
+    }
   }
   let nCells = 0;
   const fieldsInfo = {};
@@ -176,6 +185,154 @@ async function buildParticles(files) {
   return [{ nCells, centers, sizes, cellData, templates: tpl, spheres, fitErr, bbox: [bmin, bmax] }, transfer];
 }
 
+// ---------- exaNBody / exaDEM binary dump (.dump) + shapes (.shp) ----------
+// Header (SimDumpHeader, v1.x): version u64 | nb_fields u32 | flags[4] | tuple_size u64 | field_size[128] u64 |
+//   field names [128][32] | nb_particles u64 | time_step u64 | time f64 | Domain (xform at +80) |
+//   optional_offset, table_offset, data_offset, optional_header_size, chunk_count (u64 each).
+// Chunk table: { offset u64, size u32, n i32 }. Chunk payload = zlib(compress2) or raw SoA arrays
+//   (FieldArrays<8,1,...>: one array per field, each padded to 8 bytes); n < 0 => optional data follows
+//   the arrays and 'size' is then the raw size (compressed size = next offset - offset).
+async function readBuffer(ref) {
+  if (typeof ref === 'string') {
+    const r = await fetch(ref);
+    if (!r.ok) throw new Error(`HTTP ${r.status} : ${ref}`);
+    return r.arrayBuffer();
+  }
+  return ref.arrayBuffer();
+}
+
+function rotate(q, x, y, z) { // q = [w, x, y, z]
+  const [w, qx, qy, qz] = q;
+  const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+  return [x + w * tx + (qy * tz - qz * ty), y + w * ty + (qz * tx - qx * tz), z + w * tz + (qx * ty - qy * tx)];
+}
+
+async function buildDump(files, shapes) {
+  const buf = await readBuffer(files[0]);
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  const u64 = (o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+  const version = u64(0);
+  if (version < 1000 || version > 1999) throw new Error('Fichier .dump non reconnu (version ' + version + ')');
+  const nf = dv.getUint32(8, true);
+  const fsize = [], names = [];
+  for (let i = 0; i < nf; i++) {
+    fsize.push(u64(24 + 8 * i));
+    let e = 1048 + 32 * i; const s0 = e;
+    while (e < s0 + 32 && u8[e]) e++;
+    names.push(new TextDecoder().decode(u8.subarray(s0, e)));
+  }
+  const nPart = u64(5144), step = u64(5152), time = dv.getFloat64(5160, true);
+  const DOM = 5168;
+  const X = []; for (let i = 0; i < 9; i++) X.push(dv.getFloat64(DOM + 80 + 8 * i, true));
+  const domainBounds = [0, 1, 2, 3, 4, 5].map((i) => dv.getFloat64(DOM + 8 * i, true));
+  let S = 0; // header size: the u64 'optional_offset' (S-40) equals sizeof(header)
+  for (let c = 5208; c < Math.min(buf.byteLength, 8192); c += 8) if (u64(c - 40) === c) { S = c; break; }
+  if (!S) throw new Error('En-tête de .dump illisible');
+  const tabOff = u64(S - 32), nChunk = u64(S - 8);
+  const chunks = [];
+  for (let i = 0; i < nChunk; i++) chunks.push({ off: u64(tabOff + 16 * i), size: dv.getUint32(tabOff + 16 * i + 8, true), n: dv.getInt32(tabOff + 16 * i + 12, true) });
+
+  const al8 = (x) => (x + 7) & ~7;
+  const fields = names.map((nm, i) => ({ nm, size: fsize[i], bytes: new Uint8Array(nPart * fsize[i]) }));
+  let base = 0;
+  const jobs = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const { off, size, n } = chunks[i];
+    if (n === 0) continue;
+    const na = Math.abs(n);
+    const raw = fsize.reduce((a, s) => a + al8(na * s), 0);
+    const csize = n > 0 ? size : chunks[i + 1].off - off;
+    const isRaw = n > 0 ? csize === raw : csize === size;
+    const data = u8.subarray(off, off + csize);
+    const b0 = base;
+    jobs.push((isRaw ? Promise.resolve(data) : inflate(data)).then((rb) => {
+      let o = 0;
+      for (const f of fields) { f.bytes.set(rb.subarray(o, o + na * f.size), b0 * f.size); o += al8(na * f.size); }
+    }));
+    base += na;
+  }
+  await Promise.all(jobs);
+  if (base !== nPart) throw new Error(`.dump : ${base} particules lues sur ${nPart}`);
+
+  const F = Object.fromEntries(fields.map((f) => [f.nm, f]));
+  const f64 = (f) => new Float64Array(f.bytes.buffer);
+  const asNumbers = (f) => {
+    const s = f.size, b = f.bytes;
+    if (s === 8 && f.nm !== 'id') return f64(f);
+    const out = new Float64Array(nPart), v = new DataView(b.buffer);
+    for (let i = 0; i < nPart; i++) {
+      out[i] = s === 8 ? v.getUint32(8 * i, true) + v.getUint32(8 * i + 4, true) * 4294967296
+        : s === 4 ? v.getUint32(4 * i, true) : s === 2 ? v.getUint16(2 * i, true) : b[i];
+    }
+    return out;
+  };
+  const rx = f64(F.rx), ry = f64(F.ry), rz = f64(F.rz);
+  const orient = F.orient ? f64(F.orient) : null;
+  const hom = F.homothety ? f64(F.homothety) : null;
+  const typ = F.type ? asNumbers(F.type) : null;
+  const rad = F.radius ? f64(F.radius) : null;
+
+  // per-cell data (same naming as the VTU output when possible)
+  const cellData = {};
+  const vec = (a, b, c) => { const out = new Float64Array(3 * nPart), A = f64(F[a]), B = f64(F[b]), C = f64(F[c]); for (let i = 0; i < nPart; i++) { out[3 * i] = A[i]; out[3 * i + 1] = B[i]; out[3 * i + 2] = C[i]; } return out; };
+  const used = new Set(['rx', 'ry', 'rz']);
+  for (const [trip, name] of [[['vx', 'vy', 'vz'], 'velocity'], [['fx', 'fy', 'fz'], 'force']]) {
+    if (trip.every((k) => F[k] && F[k].size === 8)) { cellData[name] = { data: vec(...trip), ncomp: 3 }; trip.forEach((k) => used.add(k)); }
+  }
+  for (const f of fields) {
+    if (used.has(f.nm)) continue;
+    if (f.size % 8 === 0 && f.size > 8) cellData[f.nm] = { data: f64(f), ncomp: f.size / 8 };
+    else if (f.size <= 8) cellData[f.nm] = { data: asNumbers(f), ncomp: 1 };
+  }
+
+  const centers = new Float32Array(3 * nPart), sizes = new Float32Array(nPart);
+  const templates = new Map(), sph = { c: [], r: [], cell: [] };
+  const bmin = [Infinity, Infinity, Infinity], bmax = [-Infinity, -Infinity, -Infinity];
+  const missing = new Set();
+  for (let i = 0; i < nPart; i++) {
+    // physical position = xform * grid position
+    const px = X[0] * rx[i] + X[1] * ry[i] + X[2] * rz[i];
+    const py = X[3] * rx[i] + X[4] * ry[i] + X[5] * rz[i];
+    const pz = X[6] * rx[i] + X[7] * ry[i] + X[8] * rz[i];
+    const q = orient ? [orient[4 * i], orient[4 * i + 1], orient[4 * i + 2], orient[4 * i + 3]] : [1, 0, 0, 0];
+    const h = hom ? hom[i] : 1;
+    const t = typ ? typ[i] : 0;
+    const sh = shapes[t];
+    centers[3 * i] = px; centers[3 * i + 1] = py; centers[3 * i + 2] = pz;
+    let size;
+    if (!sh) {
+      if (shapes.length) missing.add(t);
+      const r = rad ? rad[i] : 0.5;
+      sph.c.push(px, py, pz); sph.r.push(r); sph.cell.push(i);
+      size = r;
+    } else if (sh.nf > 0) {
+      let T = templates.get(t);
+      if (!T) { T = { key: 'shp|' + t + '|' + sh.name, type: t, verts: Float32Array.from(sh.verts), faces: Int32Array.from(sh.faces), r: sh.radius, inst: [], cells: [] }; templates.set(t, T); }
+      T.inst.push(px, py, pz, q[1], q[2], q[3], q[0], h);
+      T.cells.push(i);
+      size = (sh.maxv + sh.radius) * h;
+    } else {
+      const V = sh.verts, r = (sh.radius > 0 ? sh.radius : (rad ? rad[i] / h : 0.5)) * h;
+      for (let j = 0; j < V.length; j += 3) {
+        const [vx, vy, vz] = rotate(q, h * V[j], h * V[j + 1], h * V[j + 2]);
+        sph.c.push(px + vx, py + vy, pz + vz); sph.r.push(r); sph.cell.push(i);
+      }
+      size = sh.maxv * h + r;
+    }
+    sizes[i] = size;
+    bmin[0] = Math.min(bmin[0], px - size); bmax[0] = Math.max(bmax[0], px + size);
+    bmin[1] = Math.min(bmin[1], py - size); bmax[1] = Math.max(bmax[1], py + size);
+    bmin[2] = Math.min(bmin[2], pz - size); bmax[2] = Math.max(bmax[2], pz + size);
+  }
+  const tpl = [...templates.values()].map((T) => ({ ...T, inst: Float32Array.from(T.inst), cells: Float32Array.from(T.cells) }));
+  const spheres = { centers: Float32Array.from(sph.c), radii: Float32Array.from(sph.r), cells: Float32Array.from(sph.cell) };
+  const transfer = [centers.buffer, sizes.buffer, spheres.centers.buffer, spheres.radii.buffer, spheres.cells.buffer, ...tpl.flatMap((t) => [t.inst.buffer, t.cells.buffer])];
+  return [{
+    nCells: nPart, centers, sizes, cellData, templates: tpl, spheres, bbox: [bmin, bmax],
+    time, dumpStep: step, xform: X, domainBounds, missingTypes: [...missing], fitErr: 0,
+  }, transfer];
+}
+
 // ---------- generic polydata (drivers, contacts, obb, interfaces) ----------
 async function buildPolyData(files) {
   const parts = [];
@@ -228,9 +385,11 @@ async function buildPolyData(files) {
 }
 
 self.onmessage = async (ev) => {
-  const { id, job, files } = ev.data;
+  const { id, job, files, shapes } = ev.data;
   try {
-    const [result, transfer] = job === 'particles' ? await buildParticles(files) : await buildPolyData(files);
+    const [result, transfer] = job === 'particles' ? await buildParticles(files)
+      : job === 'dump' ? await buildDump(files, shapes)
+      : await buildPolyData(files);
     self.postMessage({ id, result }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message || err) });

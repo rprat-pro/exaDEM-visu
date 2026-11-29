@@ -83,10 +83,15 @@ export function dirname(path) { const i = path.lastIndexOf('/'); return i < 0 ? 
  */
 export function findSeries(paths) {
   const series = new Map();
-  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|vtu|vtp|vtk)$/i;
+  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|vtu|vtp|vtk|dump)$/i;
   for (const p of paths) {
     const m = p.match(re);
-    if (!m) continue;
+    if (!m) {
+      // single dump without step number in its name (e.g. restart file): one-frame series
+      const d = p.match(/^(.*?)([^/]+)\.dump$/i);
+      if (d) series.set(p, { key: p, prefix: d[2], dir: d[1], ext: 'dump', frames: new Map([[0, p]]) });
+      continue;
+    }
     const [, dir, prefix, step, ext] = m;
     // serial pieces referenced by a parallel file (e.g. exadem_000/000000.vtu) are not series
     if (/^\d+$/.test(prefix + step) && /_\d+\/$/.test(dir)) continue;

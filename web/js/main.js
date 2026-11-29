@@ -3,6 +3,7 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { ServerSource, LocalSource, findSeries, dirname, normalize } from './sources.js';
 import { parseParallelSources } from './vtk.js';
+import { parseShapes } from './shapes.js';
 import { COLORMAPS, lut, categorical, gradientCSS } from './colormaps.js';
 import { Compositor, LiveRecorder, exportMovie, canExportMP4, download } from './film.js';
 import { uniforms, setClipping, buildParticleObjects, applyColors, setPickMode, disposeParticleObjects, updateSphereLighting } from './particles.js';
@@ -57,6 +58,9 @@ const S = {
   fps: 8,
   loop: true,
   cacheFrames: 8,
+  particleSource: '',
+  shapeFile: '',
+  domainBox: true,
   filmFps: 30,
   filmStepsPerSec: 4,
   filmFrom: 0,
@@ -84,13 +88,13 @@ for (let i = 0; i < NWORKERS; i++) {
   w.busy = 0;
   workers.push(w);
 }
-function runJob(job, files) {
+function runJob(job, files, extra = {}) {
   const w = workers.reduce((a, b) => (b.busy < a.busy ? b : a));
   w.busy++;
   const id = ++jobId;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    w.postMessage({ id, job, files });
+    w.postMessage({ id, job, files, ...extra });
   });
 }
 
@@ -117,7 +121,9 @@ async function resolveFiles(path) {
 function loadParticles(step) {
   if (cache.has(step)) { const p = cache.get(step); cache.delete(step); cache.set(step, p); return p; }
   const path = particleSeries.frames.get(step);
-  const p = resolveFiles(path).then((files) => runJob('particles', files));
+  const p = particleSeries.ext === 'dump'
+    ? ensureShapes().then((shapes) => runJob('dump', [source.ref(path)], { shapes }))
+    : resolveFiles(path).then((files) => runJob('particles', files));
   p.catch(() => cache.delete(step));
   cache.set(step, p);
   while (cache.size > S.cacheFrames) {
@@ -146,6 +152,66 @@ function layerPathFor(layer, step) {
   return layer.series.frames.get(best);
 }
 
+// ---- particle sources: VTU series or binary dumps (+ shapes file)
+let particleCandidates = [];
+let shapeFiles = [];
+let shapesPromise = null, shapesKey = null, shapesOverride = null;
+
+function ensureShapes() {
+  if (shapesOverride) return Promise.resolve(shapesOverride.shapes);
+  if (!S.shapeFile) {
+    // no shape file: every particle is drawn as a sphere of radius "radius" (exact for sphere simulations)
+    if (!ensureShapes.warned) { ensureShapes.warned = true; flash('Pas de fichier .shp : particules dessinées en sphères (champ radius). Charger un .shp dans Réglages › Données pour les polyèdres.'); }
+    return Promise.resolve([]);
+  }
+  if (shapesKey !== S.shapeFile) {
+    shapesKey = S.shapeFile;
+    shapesPromise = source.text(S.shapeFile).then(parseShapes);
+    shapesPromise.catch(() => { shapesKey = null; });
+  }
+  return shapesPromise;
+}
+
+function seriesLabel(s) {
+  const dir = s.dir.replace(/\/$/, '');
+  return `${s.ext === 'dump' ? 'dump' : s.ext.toUpperCase()} : ${dir ? dir + '/' : ''}${s.prefix} (${s.frames.size})`;
+}
+
+function defaultShapeFile(dumpSeries) {
+  if (!shapeFiles.length) return '';
+  const restart = shapeFiles.filter((f) => /RestartShapeFile\.shp$/i.test(f));
+  const sameDir = (list) => list.find((f) => dumpSeries && dirname(f) === dumpSeries.dir);
+  return sameDir(restart) || restart[0] || sameDir(shapeFiles) || shapeFiles[0];
+}
+
+async function selectParticleSeries(key, first = false) {
+  const s = particleCandidates.find((c) => c.key === key) || particleCandidates[0];
+  const prevStep = current?.step;
+  particleSeries = s;
+  S.particleSource = s.key;
+  if (s.ext === 'dump' && !S.shapeFile && !shapesOverride) S.shapeFile = defaultShapeFile(s);
+  cache.clear();
+  steps = [...s.frames.keys()].sort((a, b) => a - b);
+  $('dataset').textContent = `${source.label} — ${steps.length} pas de temps (${s.ext === 'dump' ? '.dump' : 'VTU'})`;
+  $('timeline-slider').max = steps.length - 1;
+  S.filmFrom = 0; S.filmTo = steps.length - 1;
+  if (guiFilmFrom) { guiFilmFrom.max(steps.length - 1).updateDisplay(); guiFilmTo.max(steps.length - 1).updateDisplay(); }
+  if (guiField) guiField._init = false;
+  // keep the closest time step when switching
+  let idx = 0;
+  if (prevStep !== undefined) { let best = Infinity; steps.forEach((st, i) => { if (Math.abs(st - prevStep) < best) { best = Math.abs(st - prevStep); idx = i; } }); }
+  await showFrame(idx, first || !bboxData);
+}
+
+async function loadShapeFileFromDisk(file) {
+  try {
+    const shapes = parseShapes(await file.text());
+    shapesOverride = { name: file.name, shapes };
+    flash(`${file.name} : ${shapes.length} formes chargées`);
+    if (particleSeries?.ext === 'dump') { cache.clear(); await showFrame(frameIndex, !bboxData); }
+  } catch (e) { showError(e); }
+}
+
 async function openSource(src) {
   // reset any previously opened dataset
   cache.clear(); layerCache.clear();
@@ -153,12 +219,19 @@ async function openSource(src) {
   if (current) { world.remove(current.obj.group); disposeParticleObjects(current.obj); current = null; }
   selection = null; follow = null; uniforms.uSel.value = -1; bboxData = null;
   source = src;
-  const series = findSeries(src.list());
-  const candidates = series.filter((s) => s.ext === 'pvtu' || s.ext === 'vtu');
-  particleSeries = candidates.find((s) => /exadem/i.test(s.prefix)) || candidates[0];
-  if (!particleSeries) throw new Error('Aucune série .pvtu/.vtu de particules trouvée dans ' + src.label);
-  steps = [...particleSeries.frames.keys()].sort((a, b) => a - b);
-  layers = series.filter((s) => s !== particleSeries).map((s) => {
+  const all = src.list();
+  const series = findSeries(all);
+  shapeFiles = all.filter((f) => /\.shp$/i.test(f)).sort();
+  S.shapeFile = ''; shapesKey = null; shapesOverride = null; ensureShapes.warned = false;
+  // particles: .pvtu/.vtu (polyhedra), exadem_*.pvtp/.vtp (sphere simulations, point clouds), .dump
+  const vtus = series.filter((s) => s.ext === 'pvtu' || s.ext === 'vtu' || ((s.ext === 'pvtp' || s.ext === 'vtp') && /exadem/i.test(s.prefix)));
+  const dumps = series.filter((s) => s.ext === 'dump');
+  particleCandidates = [...vtus, ...dumps];
+  const preferred = vtus.find((s) => /exadem/i.test(s.prefix)) || vtus[0] || dumps.find((s) => /exadem/i.test(s.prefix)) || dumps[0];
+  if (!preferred) throw new Error('Aucune série de particules (.pvtu/.vtu ou .dump) trouvée dans ' + src.label);
+  particleSeries = preferred;
+  if (dumps.length) S.shapeFile = defaultShapeFile(dumps[0]);
+  layers = series.filter((s) => !particleCandidates.includes(s)).map((s) => {
     const n = s.prefix.toLowerCase();
     const isDriver = /driver|cylinder|wall|stl|mesh/.test(n);
     const isContact = /contact/.test(n);
@@ -169,11 +242,24 @@ async function openSource(src) {
       obj: null, path: null, isContact,
     };
   });
-  $('dataset').textContent = `${src.label} — ${steps.length} pas de temps`;
-  $('timeline-slider').max = steps.length - 1;
   $('splash').classList.add('hidden');
   buildGUI();
-  await showFrame(0, true);
+  await selectParticleSeries(preferred.key, true);
+}
+
+// ============================================================ simulation domain box (dumps)
+let domainBox = null;
+function updateDomainBox(data) {
+  if (domainBox) { world.remove(domainBox); domainBox.geometry.dispose(); domainBox = null; }
+  if (!data.domainBounds || !S.domainBox) return;
+  const [x0, y0, z0, x1, y1, z1] = data.domainBounds, X = data.xform;
+  const c = [];
+  for (const z of [z0, z1]) for (const y of [y0, y1]) for (const x of [x0, x1]) c.push([X[0] * x + X[1] * y + X[2] * z, X[3] * x + X[4] * y + X[5] * z, X[6] * x + X[7] * y + X[8] * z]);
+  const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(E.flatMap(([a, b]) => [...c[a], ...c[b]]), 3));
+  domainBox = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x7fb2ff, transparent: true, opacity: 0.6 }));
+  world.add(domainBox);
 }
 
 // ============================================================ particle materials (see particles.js)
@@ -302,6 +388,8 @@ async function showFrame(i, first = false) {
   current = { step, data, obj, idMap: null };
   frameIndex = i;
   if (first) { bboxData = new THREE.Box3(new THREE.Vector3(...bmin), new THREE.Vector3(...bmax)); applyUpAxis(true); }
+  updateDomainBox(data);
+  if (data.missingTypes?.length) flash(`Types sans forme dans le .shp : ${data.missingTypes.join(', ')} (dessinés en sphères)`);
 
   // selection keeps the same particle id across frames
   if (selection) {
@@ -430,11 +518,22 @@ function applyUpAxis(placeCamera) {
 }
 
 // ============================================================ GUI
-let gui = null, guiClipPos = null, guiField = null;
+let gui = null, guiClipPos = null, guiField = null, guiFilmFrom = null, guiFilmTo = null;
 function buildGUI() {
   gui?.destroy();
   gui = new GUI({ title: 'Réglages (Échap pour libérer la souris)' });
   gui.domElement.style.zIndex = 20;
+  const dc = gui.addFolder('Données');
+  dc.add(S, 'particleSource', Object.fromEntries(particleCandidates.map((c) => [seriesLabel(c), c.key]))).name('Particules').listen()
+    .onChange((k) => selectParticleSeries(k).catch(showError));
+  if (particleCandidates.some((c) => c.ext === 'dump')) {
+    dc.add(S, 'shapeFile', Object.fromEntries([['(aucun)', ''], ...shapeFiles.map((f) => [f, f])])).name('Formes (.shp)').listen()
+      .onChange(() => { shapesOverride = null; if (particleSeries.ext === 'dump') { cache.clear(); showFrame(frameIndex).catch(showError); } });
+    dc.add({ load: () => $('pick-shp').click() }, 'load').name('Charger un .shp…');
+    dc.add(S, 'domainBox').name('Boîte du domaine').onChange(() => current && updateDomainBox(current.data));
+  }
+  if (particleCandidates.length < 2 && !particleCandidates.some((c) => c.ext === 'dump')) dc.close();
+
   const fc = gui.addFolder('Couleurs');
   guiField = fc.add(S, 'field', { 'type': 'type' }).name('Champ').onChange(() => { autoColormap(); recolor(); });
   fc.add(S, 'colormap', ['catégories', ...COLORMAPS]).name('Palette').onChange(recolor).listen();
@@ -462,9 +561,8 @@ function buildGUI() {
   tc.add(S, 'cacheFrames', 2, 40, 1).name('Cache (pas)');
 
   const mc = gui.addFolder('Film');
-  S.filmFrom = 0; S.filmTo = steps.length - 1;
-  mc.add(S, 'filmFrom', 0, steps.length - 1, 1).name('Du pas n°').listen();
-  mc.add(S, 'filmTo', 0, steps.length - 1, 1).name('Au pas n°').listen();
+  guiFilmFrom = mc.add(S, 'filmFrom', 0, Math.max(1, steps.length - 1), 1).name('Du pas n°').listen();
+  guiFilmTo = mc.add(S, 'filmTo', 0, Math.max(1, steps.length - 1), 1).name('Au pas n°').listen();
   mc.add(S, 'filmStepsPerSec', 0.25, 30, 0.25).name('Pas de temps / s');
   mc.add(S, 'filmFps', [24, 25, 30, 50, 60]).name('Images / s vidéo');
   mc.add(S, 'filmOrbit', -90, 90, 1).name('Rotation caméra (°/s)');
@@ -518,7 +616,8 @@ function autoColormap() {
 function updateHUD() {
   if (!current) return;
   $('timeline-slider').value = frameIndex;
-  $('step-label').textContent = `pas ${current.step}  (${frameIndex + 1}/${steps.length})`;
+  const tt = current.data.time !== undefined ? ` · t = ${fmt(current.data.time)}` : '';
+  $('step-label').textContent = `pas ${current.data.dumpStep ?? current.step}${tt}  (${frameIndex + 1}/${steps.length})`;
   const o = current.obj;
   $('info').innerHTML = `<b>${current.data.nCells.toLocaleString('fr')}</b> particules · ${Math.round(o.nTris).toLocaleString('fr')} triangles` + (o.nSpheres ? ` · ${o.nSpheres.toLocaleString('fr')} sphères` : '');
   if (!guiField._init) { guiField._init = true; refreshFieldList(); }
@@ -595,8 +694,13 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   keys.add(e.code);
   if (!current) return;
-  if (exporting && ['ArrowRight', 'ArrowLeft', 'Period', 'Comma', 'Home', 'End', 'KeyP', 'Enter'].includes(e.code)) return;
-  switch (e.code) {
+  // letter shortcuts follow the typed letter (AZERTY: M is not at the QWERTY M position),
+  // movement keys (ZQSD/WASD) follow the physical position (e.code, see tick())
+  const k = /^[a-z]$/i.test(e.key) ? 'Key' + e.key.toUpperCase()
+    : /^Key/.test(e.code) ? 'Char' + e.key // e.g. ',' on the QWERTY M position: no shortcut
+    : e.code;
+  if (exporting && ['ArrowRight', 'ArrowLeft', 'Period', 'Comma', 'Home', 'End', 'KeyP', 'Enter'].includes(k)) return;
+  switch (k) {
     case 'ArrowRight': case 'Period': showFrame(frameIndex + 1); break;
     case 'ArrowLeft': case 'Comma': showFrame(frameIndex - 1); break;
     case 'Home': showFrame(0); break;
@@ -807,7 +911,7 @@ function tick() {
   if (live.active) compositor.draw(filmOverlay());
 }
 tick();
-window.__exadem = { renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording }; // debug console access
+window.__exadem = { renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries }; // debug console access
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -816,6 +920,7 @@ window.addEventListener('resize', () => {
 });
 
 // ============================================================ startup
+$('pick-shp').addEventListener('change', (e) => { if (e.target.files[0]) loadShapeFileFromDisk(e.target.files[0]); e.target.value = ''; });
 $('pick-folder').addEventListener('change', async (e) => {
   try { await openSource(LocalSource.fromFileList(e.target.files)); } catch (err) { showSplashError(err); }
 });

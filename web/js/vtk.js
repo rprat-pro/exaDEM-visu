@@ -25,6 +25,12 @@ export function parseParallelSources(text) {
 }
 
 function b64ToBytes(s) {
+  // tolerate malformed padding (some exaDEM .vtp writers emit e.g. "AAE==")
+  if (s.length % 4 || /=[^=]/.test(s)) {
+    s = s.replace(/=+$/, '');
+    if (s.length % 4 === 1) s = s.slice(0, -1);
+    s += '='.repeat((4 - (s.length % 4)) % 4);
+  }
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
   const bin = atob(s);
   const n = bin.length;
@@ -33,7 +39,7 @@ function b64ToBytes(s) {
   return out;
 }
 
-async function inflate(bytes) {
+export async function inflate(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

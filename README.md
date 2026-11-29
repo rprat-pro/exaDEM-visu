@@ -10,7 +10,7 @@ python3 serve.py ~/build-exaDEM/rotating_drum/PolyhedraRotatingDrumMixteDir/Para
 # puis ouvrir http://localhost:8000/
 ```
 
-Le dossier passé peut être `ParaviewOutputFiles` ou le dossier du calcul qui le contient.
+Le plus simple est de passer le **dossier du calcul** : si on donne `ParaviewOutputFiles` ou `CheckpointFiles`, le serveur sert automatiquement le dossier parent, pour avoir à la fois les sorties ParaView, les `.dump` et le `.shp`.
 Sans argument, la page propose de choisir un dossier dans le navigateur (ou de le glisser-déposer).
 
 Prérequis : Python 3 et un navigateur récent (Chrome/Edge/Firefox) avec WebGL2. three.js est chargé depuis jsDelivr (connexion Internet nécessaire au premier chargement).
@@ -57,7 +57,19 @@ La résolution de la vidéo est celle de la fenêtre : agrandir ou passer le nav
 
 ## Ce qui est lu
 
-- `exadem_<pas>.pvtu` : particules (cellules `VTK_POLYHEDRON`, ascii ou binaire zlib), avec tous les champs par cellule (`velocity`, `stress`, `type`, `id`…).
+Sources de particules (choix dans Réglages › **Données › Particules** quand il y en a plusieurs) :
+
+- `exadem_<pas>.pvtu` : polyèdres (cellules `VTK_POLYHEDRON`, ascii ou binaire zlib), avec tous les champs par cellule (`velocity`, `stress`, `type`, `id`…).
+- `exadem_<pas>.pvtp` : simulations de sphères (nuage de points + champ `radius`).
+- `*.dump` : fichiers binaires exaNBody/exaDEM (`CheckpointFiles/exadem_<pas>.dump`, ou un fichier de reprise isolé), **avec le fichier de formes `.shp`**.
+  - Le `.shp` est choisi automatiquement (de préférence `CheckpointFiles/RestartShapeFile.shp`, qu'exaDEM écrit avec toutes les formes dans l'ordre des types). On peut en choisir un autre dans la liste, ou le charger depuis le disque (« Charger un .shp… »).
+  - Le champ `type` d'une particule = index de la forme dans le `.shp`. Position physique = `xform · r` (boîtes déformées gérées), sommets = position + q·(h·v), rayon de Minkowski = celui du `.shp`. Le rendu est donc exact, sans estimation.
+  - Sans `.shp`, les particules sont dessinées en sphères de rayon `radius` (exact pour les simulations de sphères).
+  - Le temps physique est affiché à côté du pas, et la boîte du domaine (éventuellement déformée) est tracée.
+  - Les champs du dump sont proposés à la coloration (`vx,vy,vz` → `velocity`, `orient`, `vrot`, `homothety`, `type`, `id`…).
+
+Autres fichiers :
+
 - Les autres séries `<nom>_<pas>.(pvtp|vtp|vtu|vtk)` deviennent des calques activables : drivers (`.vtk` ASCII), réseau de contacts (coloré par |fn|), OBB, interfaces…
 
 ## Rendu des sphéro-polyèdres
@@ -76,7 +88,8 @@ serve.py            serveur local (fichiers statiques + liste des fichiers VTK)
 web/index.html      page, HUD
 web/js/main.js      scène, contrôles FPS, timeline, coloration, visée
 web/js/particles.js gabarits arrondis, impostors sphériques, shaders, picking
-web/js/worker.js    parsing + préparation des données (Web Worker)
+web/js/worker.js    parsing VTU/VTP/dump + préparation des données (Web Worker)
 web/js/vtk.js       lecteurs VTK XML / legacy
+web/js/shapes.js    lecteur des fichiers de formes .shp
 web/js/film.js      export MP4 (WebCodecs + mp4-muxer), enregistrement libre, incrustations
 ```

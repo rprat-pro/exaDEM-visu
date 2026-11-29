@@ -68,13 +68,14 @@
   <div id="splash" class="overlay">
     <div class="card">
       <h1>exaDEM <span>FPS</span></h1>
-      <p>Choisis le dossier <code>ParaviewOutputFiles</code> d'un calcul (ou glisse-le ici).</p>
+      <p>Choisis le dossier d'un calcul exaDEM (ou glisse-le ici) : sorties ParaView (<code>.pvtu</code>) et/ou fichiers <code>.dump</code> accompagnés du <code>.shp</code>.</p>
       <label class="btn">Choisir un dossier<input id="pick-folder" type="file" webkitdirectory multiple hidden></label>
       <p class="small">Ou lance <code>python3 serve.py &lt;dossier&gt;</code> pour le charger automatiquement.</p>
       <p id="splash-error"></p>
     </div>
   </div>
 
+  <input id="pick-shp" type="file" accept=".shp" hidden>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
