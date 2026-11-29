@@ -1,107 +1,111 @@
 # exaDEM-visu
 
-Visualiseur « jeu vidéo à la première personne » pour les sorties ParaView d'exaDEM :
-on se promène en vol libre au milieu des sphéro-polyèdres, on remonte le temps, on vise un grain pour lire ses champs, et on peut même accrocher la caméra à une particule.
+First-person, video-game-like viewer for exaDEM outputs:
+fly freely through spheropolyhedra, move back and forth in time, aim at a grain to read its fields, and even attach the camera to a particle.
 
-📖 **Documentation** (français / English) : <https://rprat-pro.github.io/exaDEM-visu/>
+📖 **Documentation** (English / français): <https://rprat-pro.github.io/exaDEM-visu/>
 
-## Lancement  
+## Launch
 
 ```bash
-python3 serve.py ~/build-exaDEM/rotating_drum/PolyhedraRotatingDrumMixteDir/ParaviewOutputFiles
-# puis ouvrir http://localhost:8000/
+python3 serve.py ~/build-exaDEM/rotating_drum/PolyhedraRotatingDrumMixteDir
+# then open http://localhost:8000/
 ```
 
-Le plus simple est de passer le **dossier du calcul** : si on donne `ParaviewOutputFiles` ou `CheckpointFiles`, le serveur sert automatiquement le dossier parent, pour avoir à la fois les sorties ParaView, les `.dump` et le `.shp`.
-Sans argument, la page propose de choisir un dossier dans le navigateur (ou de le glisser-déposer).
+The simplest is to pass the **run directory**: if you give `ParaviewOutputFiles` or `CheckpointFiles`, the server automatically serves the parent directory, so that ParaView outputs, `.dump` files and the `.shp` file are all available.
+Without an argument, the page lets you pick a folder in the browser (or drag and drop it).
 
-Prérequis : Python 3 et un navigateur récent (Chrome/Edge/Firefox) avec WebGL2. three.js est chargé depuis jsDelivr (connexion Internet nécessaire au premier chargement).
+Requirements: Python 3 and a recent browser (Chrome/Edge/Firefox) with WebGL2. three.js is loaded from jsDelivr (Internet connection needed on first load).
 
-## Commandes
+The application interface is in French; the [documentation](https://rprat-pro.github.io/exaDEM-visu/) gives the English meaning of every label.
 
-| Touche | Action |
+## Controls
+
+| Key | Action |
 |---|---|
-| clic | entrer dans la simulation (capture de la souris) / sélectionner la particule visée |
-| `Z Q S D` (azerty) ou `W A S D` (qwerty) | se déplacer |
-| `Espace` / `E` · `C` / `A` (azerty) | monter · descendre |
-| `Maj` | sprint |
-| molette, `1`…`9` | vitesse de déplacement |
-| `←` `→`, `Début` `Fin` | pas de temps précédent / suivant, premier / dernier |
-| `P` ou `Entrée` | lecture / pause |
-| `V` | caméra attachée à la particule sélectionnée (suit son déplacement) |
-| `T` | se téléporter devant la particule sélectionnée |
-| `G` | changer le champ coloré |
-| `K` | plan de coupe (réglable dans le panneau) |
-| `F` · `L` | brouillard · lampe frontale |
-| `I` | capture d'écran PNG |
-| `M` | démarrer / arrêter l'enregistrement vidéo libre |
-| `H` | masquer l'interface |
-| `R` | recentrer la vue |
-| `Échap` | libérer la souris (accès au panneau de réglages) |
+| click | enter the simulation (mouse capture) / select the aimed particle |
+| `W A S D` (QWERTY) or `Z Q S D` (AZERTY) | move |
+| `Space` / `E` · `C` / `Q` (QWERTY), `A` (AZERTY) | up · down |
+| `Shift` | sprint |
+| mouse wheel, `1`…`9` | movement speed |
+| `←` `→`, `Home` `End` | previous / next time step, first / last |
+| `P` or `Enter` | play / pause |
+| `V` | attach the camera to the selected particle (follows its motion) |
+| `T` | teleport in front of the selected particle |
+| `G` | change the coloured field |
+| `K` | clipping plane (adjustable in the panel) |
+| `F` · `L` | fog · headlamp |
+| `I` | PNG screenshot |
+| `M` | start / stop free video recording |
+| `H` | hide the interface |
+| `R` | reset the view |
+| `Esc` | release the mouse (access to the settings panel) |
 
-## Faire un film
+## Making a movie
 
-Deux façons, dans le panneau de réglages, dossier **Film** :
+Two ways, in the settings panel, **Film** folder:
 
-- **🎬 Exporter le film (MP4)** : parcourt les pas de temps choisis (du n° … au n° …) et encode une vidéo H.264, image par image. Le rythme est exact quel que soit le temps de chargement des fichiers. Réglages disponibles :
-  - pas de temps par seconde de vidéo ;
-  - images par seconde de la vidéo (24 à 60) ;
-  - rotation automatique de la caméra autour de la scène (°/s) ;
-  - qualité ;
-  - incrustation du nom du calcul, du pas et de la légende des couleurs.
+- **🎬 Exporter le film (MP4)** (export the movie): walks through the chosen time steps (from n° … to n° …) and encodes an H.264 video, frame by frame. The timing is exact whatever the file loading time. Available settings:
+  - time steps per second of video;
+  - video frame rate (24 to 60);
+  - automatic camera orbit around the scene (°/s);
+  - quality;
+  - overlay of the run name, the time step and the colour legend.
 
-  La vue de départ est celle de la caméra courante. Si une particule est suivie (`V`), la caméra l'accompagne pendant tout le film. Une barre de progression permet d'arrêter l'export, et le début déjà encodé est quand même sauvegardé.
-  Pour une échelle de couleurs fixe sur tout le film, décocher « Échelle auto » et régler Min/Max.
-  Nécessite WebCodecs (Chrome / Edge ; Firefox récent).
-- **⏺ Enregistrement libre** (touche `M`) : enregistre en temps réel ce qui s'affiche pendant que tu voles (MP4 si le navigateur le permet, sinon WebM). `M` à nouveau pour arrêter et télécharger.
+  The movie starts from the current camera. If a particle is followed (`V`), the camera follows it during the whole movie. A progress bar lets you stop the export, and the part already encoded is still saved.
+  For a fixed colour scale over the whole movie, uncheck *Échelle auto* (automatic range) and set Min/Max.
+  Requires WebCodecs (Chrome / Edge; recent Firefox).
+- **⏺ Enregistrement libre** (free recording, key `M`): records in real time what is displayed while you fly (MP4 when the browser supports it, WebM otherwise). Press `M` again to stop and download.
 
-La résolution de la vidéo est celle de la fenêtre : agrandir ou passer le navigateur en plein écran (`F11`) avant de filmer.
+The video has the size of the window: maximise the browser or go full screen (`F11`) before recording.
 
-## Ce qui est lu
+## What is read
 
-Sources de particules (choix dans Réglages › **Données › Particules** quand il y en a plusieurs) :
+Particle sources (choose in *Réglages › Données › Particules* — Settings › Data › Particles — when there are several):
 
-- `exadem_<pas>.pvtu` : polyèdres (cellules `VTK_POLYHEDRON`, ascii ou binaire zlib), avec tous les champs par cellule (`velocity`, `stress`, `type`, `id`…).
-- `exadem_<pas>.pvtp` : simulations de sphères (nuage de points + champ `radius`).
-- `*.dump` : fichiers binaires exaNBody/exaDEM (`CheckpointFiles/exadem_<pas>.dump`, ou un fichier de reprise isolé), **avec le fichier de formes `.shp`**.
-  - Le `.shp` est choisi automatiquement (de préférence `CheckpointFiles/RestartShapeFile.shp`, qu'exaDEM écrit avec toutes les formes dans l'ordre des types). On peut en choisir un autre dans la liste, ou le charger depuis le disque (« Charger un .shp… »).
-  - Le champ `type` d'une particule = index de la forme dans le `.shp`. Position physique = `xform · r` (boîtes déformées gérées), sommets = position + q·(h·v), rayon de Minkowski = celui du `.shp`. Le rendu est donc exact, sans estimation.
-  - Sans `.shp`, les particules sont dessinées en sphères de rayon `radius` (exact pour les simulations de sphères).
-  - Le temps physique est affiché à côté du pas, et la boîte du domaine (éventuellement déformée) est tracée.
-  - Les champs du dump sont proposés à la coloration (`vx,vy,vz` → `velocity`, `orient`, `vrot`, `homothety`, `type`, `id`…).
+- `exadem_<step>.pvtu`: polyhedra (`VTK_POLYHEDRON` cells, ASCII or zlib binary), with all cell fields (`velocity`, `stress`, `type`, `id`…).
+- `exadem_<step>.pvtp`: sphere simulations (point cloud + `radius` field).
+- `*.dump`: exaNBody/exaDEM binary files (`CheckpointFiles/exadem_<step>.dump`, or a single restart file), **with the `.shp` shape file**.
+  - The `.shp` is chosen automatically (preferably `CheckpointFiles/RestartShapeFile.shp`, which exaDEM writes with every shape in type order). Another one can be picked in the list, or loaded from disk (*Charger un .shp…*).
+  - A particle's `type` field = index of the shape in the `.shp`. Physical position = `xform · r` (deformed boxes supported), vertices = position + q·(h·v), Minkowski radius = the one of the `.shp`. The rendering is therefore exact, with no estimation.
+  - Without a `.shp`, particles are drawn as spheres of radius `radius` (exact for sphere simulations).
+  - The physical time is shown next to the step, and the (possibly deformed) domain box is drawn.
+  - Dump fields are offered for colouring (`vx,vy,vz` → `velocity`, `orient`, `vrot`, `homothety`, `type`, `id`…).
 
-Autres fichiers :
+Other files:
 
-- Les autres séries `<nom>_<pas>.(pvtp|vtp|vtu|vtk)` deviennent des calques activables : drivers (`.vtk` ASCII), réseau de contacts (coloré par |fn|), OBB, interfaces…
+- The other `<name>_<step>.(pvtp|vtp|vtu|vtk)` series become toggleable layers: drivers (ASCII `.vtk`), contact network (coloured by |fn|), OBB, interfaces…
 
-## Rendu des sphéro-polyèdres
+## Rendering spheropolyhedra
 
-Le VTU d'exaDEM ne contient que les sommets du polyèdre « nu ». Le rayon de Minkowski est déduit du champ `radius` :
-`r = radius − max |sommet − centre|` (exact pour les formes centrées).
+exaDEM's VTU only contains the vertices of the "bare" polyhedron. The Minkowski radius is deduced from the `radius` field:
+`r = radius − max |vertex − centre|` (exact for centred shapes).
 
-- **Polyèdres convexes** : un gabarit arrondi par forme (enveloppe convexe des sommets dilatés, avec normales exactes), instancié pour chaque particule. La rotation est retrouvée par ajustement de Horn/Kabsch sur les sommets (résidu ~1e-11).
-- **Sphères et clusters de sphères** (formes sans faces) : une sphère par sommet, rendue par lancer de rayon dans le shader (sphères parfaites, coût négligeable).
-- Formes non convexes ou sans champ `radius` : polyèdre facetté, avec arêtes dessinées.
+- **Convex polyhedra**: one rounded template per shape (convex hull of the dilated vertices, with exact normals), instanced for every particle. The rotation is recovered by a Horn/Kabsch fit on the vertices (residual ~1e-11).
+- **Spheres and sphere clusters** (shapes without faces): one sphere per vertex, ray-cast in the shader (perfect spheres, negligible cost).
+- Non-convex shapes or no `radius` field: faceted polyhedron, with edges drawn.
 
 ## Structure
 
 ```
-serve.py            serveur local (fichiers statiques + liste des fichiers VTK)
-web/index.html      page, HUD
-web/js/main.js      scène, contrôles FPS, timeline, coloration, visée
-web/js/particles.js gabarits arrondis, impostors sphériques, shaders, picking
-web/js/worker.js    parsing VTU/VTP/dump + préparation des données (Web Worker)
-web/js/vtk.js       lecteurs VTK XML / legacy
-web/js/shapes.js    lecteur des fichiers de formes .shp
-web/js/film.js      export MP4 (WebCodecs + mp4-muxer), enregistrement libre, incrustations
+serve.py              local server (static files + list of data files)
+web/index.html        page, HUD
+web/js/main.js        scene, FPS controls, timeline, colouring, aiming
+web/js/particles.js   rounded templates, sphere impostors, shaders, picking
+web/js/worker.js      VTU/VTP/dump parsing + data preparation (Web Worker)
+web/js/vtk.js         XML / legacy VTK readers
+web/js/shapes.js      .shp shape file reader
+web/js/film.js        MP4 export (WebCodecs + mp4-muxer), free recording, overlays
+web/js/sources.js     data sources (server / local folder), time series detection
+web/js/colormaps.js   colormaps and categorical colours
 ```
 
 ## Documentation
 
-Sources dans [docs/](docs/) (Zensical, `docs/fr` et `docs/en` avec les mêmes noms de fichiers ; ressources communes dans `docs/_shared`). Le site est construit et déployé sur GitHub Pages par la CI ([.github/workflows/docs.yml](.github/workflows/docs.yml)).
+Sources in [docs/](docs/) (Zensical, `docs/en` and `docs/fr` with the same file names; shared assets in `docs/_shared`). The site is built and deployed to GitHub Pages by the CI ([.github/workflows/docs.yml](.github/workflows/docs.yml)).
 
 ```bash
 python3 -m venv .venv-docs && .venv-docs/bin/pip install -r requirements-docs.txt
-ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh serve fr   # aperçu en direct
-ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh build      # construit site/
+ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh serve en   # live preview
+ZENSICAL=.venv-docs/bin/zensical scripts/docs.sh build      # builds site/
 ```
