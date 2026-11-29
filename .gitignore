@@ -1,0 +1,11 @@
+# documentation build
+site/
+.cache/
+.venv-docs/
+# shared doc assets are copied into each language by scripts/docs.sh
+docs/en/images/
+docs/en/javascripts/
+docs/en/styles/
+docs/fr/images/
+docs/fr/javascripts/
+docs/fr/styles/
