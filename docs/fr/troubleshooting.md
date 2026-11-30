@@ -17,6 +17,15 @@ icon: lucide/life-buoy
     le charger avec *Charger un .shp…*. Si seuls certains types sont en sphères, le fichier de formes ne contient
     pas ces types (le message les liste) : utiliser le `RestartShapeFile.shp` écrit par le même calcul.
 
+??? question "Un driver STL (`register_stl_mesh`) ne s'affiche pas"
+    - Vérifier que son calque est coché dans *Réglages › Calques*.
+    - S'il est déclaré avec un `.shp`, exaDEM n'écrit que ses sommets : le `.shp` du même nom doit être dans le
+      dossier servi ou dans le dossier du cas (servir le dossier de calcul, pas un autre dossier). Sinon les
+      sommets sont dessinés en simples sphères.
+    - Un `.stl` brut est affiché dans les coordonnées du fichier : s'il apparaît décalé ou à la mauvaise taille,
+      c'est que le `.msp` lui applique une échelle, un centre ou une rotation. Utiliser la sortie
+      `<nom>_<pas>.vtk`.
+
 ??? question "Un raccourci ne marche pas"
     Les raccourcis à lettre agissent sur la lettre tapée (indépendamment de la disposition), les touches de
     déplacement sur la position physique. Les touches sont ignorées quand un champ du panneau de réglages a le

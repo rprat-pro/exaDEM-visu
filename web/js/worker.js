@@ -10,6 +10,48 @@ async function readText(ref) {
   return ref.text(); // File
 }
 
+async function readBuffer(ref) {
+  if (typeof ref === 'string') {
+    const r = await fetch(ref);
+    if (!r.ok) throw new Error(`HTTP ${r.status} : ${ref}`);
+    return r.arrayBuffer();
+  }
+  return ref.arrayBuffer(); // File
+}
+
+/** STL mesh, binary or ASCII -> { points, polys } (vertices shared by position) */
+function parseSTL(buf) {
+  const dv = new DataView(buf);
+  const nBin = buf.byteLength >= 84 ? dv.getUint32(80, true) : -1;
+  const tri = [];
+  if (nBin >= 0 && 84 + 50 * nBin === buf.byteLength) {
+    for (let t = 0; t < nBin; t++) {
+      const o = 84 + 50 * t + 12; // skip the normal
+      for (let k = 0; k < 9; k++) tri.push(dv.getFloat32(o + 4 * k, true));
+    }
+  } else {
+    const text = new TextDecoder().decode(buf);
+    const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
+    let m;
+    while ((m = re.exec(text))) tri.push(+m[1], +m[2], +m[3]);
+    if (!tri.length) throw new Error('STL vide ou illisible');
+    tri.length -= tri.length % 9;
+  }
+  // merge identical vertices, so that smooth parts get smooth normals
+  const map = new Map(), pts = [], polys = [];
+  for (let i = 0; i < tri.length; i += 9) {
+    const c = [];
+    for (let k = 0; k < 9; k += 3) {
+      const key = tri[i + k] + ',' + tri[i + k + 1] + ',' + tri[i + k + 2];
+      let id = map.get(key);
+      if (id === undefined) { id = pts.length / 3; map.set(key, id); pts.push(tri[i + k], tri[i + k + 1], tri[i + k + 2]); }
+      c.push(id);
+    }
+    if (c[0] !== c[1] && c[1] !== c[2] && c[0] !== c[2]) polys.push(c);
+  }
+  return { points: Float32Array.from(pts), polys, lines: [], pointData: {} };
+}
+
 // ---------- rotation fitting (Horn's quaternion method) ----------
 // Largest eigenvector of a symmetric 4x4 matrix, Jacobi iterations.
 function maxEigenvector4(A) {
@@ -192,15 +234,6 @@ async function buildParticles(files) {
 // Chunk table: { offset u64, size u32, n i32 }. Chunk payload = zlib(compress2) or raw SoA arrays
 //   (FieldArrays<8,1,...>: one array per field, each padded to 8 bytes); n < 0 => optional data follows
 //   the arrays and 'size' is then the raw size (compressed size = next offset - offset).
-async function readBuffer(ref) {
-  if (typeof ref === 'string') {
-    const r = await fetch(ref);
-    if (!r.ok) throw new Error(`HTTP ${r.status} : ${ref}`);
-    return r.arrayBuffer();
-  }
-  return ref.arrayBuffer();
-}
-
 function rotate(q, x, y, z) { // q = [w, x, y, z]
   const [w, qx, qy, qz] = q;
   const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
@@ -337,8 +370,9 @@ async function buildDump(files, shapes) {
 async function buildPolyData(files) {
   const parts = [];
   for (const f of files) {
+    const name = typeof f === 'string' ? decodeURIComponent(f) : f.name;
+    if (/\.stl$/i.test(name)) { parts.push(parseSTL(await readBuffer(f))); continue; }
     const text = await readText(f);
-    const name = typeof f === 'string' ? f : f.name;
     if (/\.vtk$/i.test(name)) {
       const L = parseLegacyVTK(text);
       parts.push({ points: L.points, polys: L.polys, lines: L.lines, pointData: {} });

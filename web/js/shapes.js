@@ -1,5 +1,5 @@
 // Reader for exaDEM shape files (.shp): blocks "< ... >" with
-//   name <str> / radius <minkowski radius> / nv <n> + n vertex lines / ne <n> + n lines / nf <n> + n lines "k i0 .. ik-1"
+//   name <str> / radius <minkowski radius> / nv <n> + n vertex lines / ne <n> + n lines "i j" / nf <n> + n lines "k i0 .. ik-1"
 // The particle field "type" is the index of the shape in the file.
 export function parseShapes(text) {
   const shapes = [];
@@ -7,7 +7,7 @@ export function parseShapes(text) {
   let m;
   while ((m = re.exec(text))) {
     const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/));
-    const sh = { name: 'shape' + shapes.length, radius: 0, verts: [], faces: [], nv: 0, nf: 0 };
+    const sh = { name: 'shape' + shapes.length, radius: 0, verts: [], faces: [], edges: [], nv: 0, nf: 0 };
     for (let i = 0; i < lines.length; i++) {
       const [k, ...a] = lines[i];
       if (k === 'name') sh.name = a.join(' ');
@@ -16,7 +16,11 @@ export function parseShapes(text) {
         sh.nv = +a[0];
         for (let j = 0; j < sh.nv; j++) { const v = lines[i + 1 + j]; sh.verts.push(+v[0], +v[1], +v[2]); }
         i += sh.nv;
-      } else if (k === 'ne') i += +a[0];
+      } else if (k === 'ne') {
+        const n = +a[0];
+        for (let j = 0; j < n; j++) { const e = lines[i + 1 + j]; sh.edges.push(+e[0], +e[1]); }
+        i += n;
+      }
       else if (k === 'nf') {
         const n = +a[0];
         for (let j = 0; j < n; j++) {

@@ -83,13 +83,13 @@ export function dirname(path) { const i = path.lastIndexOf('/'); return i < 0 ? 
  */
 export function findSeries(paths) {
   const series = new Map();
-  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|vtu|vtp|vtk|dump)$/i;
+  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|vtu|vtp|vtk|dump|stl)$/i;
   for (const p of paths) {
     const m = p.match(re);
     if (!m) {
-      // single dump without step number in its name (e.g. restart file): one-frame series
-      const d = p.match(/^(.*?)([^/]+)\.dump$/i);
-      if (d) series.set(p, { key: p, prefix: d[2], dir: d[1], ext: 'dump', frames: new Map([[0, p]]) });
+      // single dump / STL mesh without step number in its name (e.g. restart file, driver geometry): one-frame series
+      const d = p.match(/^(.*?)([^/]+)\.(dump|stl)$/i);
+      if (d) series.set(p, { key: p, prefix: d[2], dir: d[1], ext: d[3].toLowerCase(), frames: new Map([[0, p]]), static: true });
       continue;
     }
     const [, dir, prefix, step, ext] = m;

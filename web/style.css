@@ -27,6 +27,10 @@ body.locked #crosshair { opacity: 0.9; }
 #dataset { font-weight: 600; font-size: 14px; }
 #info, #cam { color: var(--muted); }
 #follow-label { color: var(--accent); margin-top: 4px; font-weight: 600; }
+/* light background (Vue › Fond): text drawn directly over the 3D view switches to dark */
+body.light #hud-top { color: #15171d; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9); }
+body.light #hud-top #info, body.light #hud-top #cam { color: #4a5060; }
+body.light #loading { color: #c4501c; }
 
 #target { left: calc(50% + 24px); top: calc(50% + 24px); max-width: 360px; }
 #target-pinned { left: 12px; top: 90px; max-width: 360px; border-color: rgba(230, 80, 200, 0.6); }

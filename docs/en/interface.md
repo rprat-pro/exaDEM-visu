@@ -37,6 +37,7 @@ Letter shortcuts follow the **typed letter**, whatever the layout.
 | ++k++ | clipping plane on / off |
 | ++f++ | fog |
 | ++l++ | headlamp |
+| ++b++ | white / dark background |
 | ++m++ | start / stop real-time video recording |
 | ++i++ | PNG screenshot |
 | ++h++ | hide / show the interface |
@@ -77,6 +78,7 @@ The panel is organised in folders. French label → meaning:
     | *Lampe frontale* | light attached to the camera |
     | *Brouillard* | distance fog |
     | *Grille* | ground grid |
+    | *Fond* | background colour (++b++: white / dark) |
     | *Coupe*, *Axe de coupe*, *Position coupe*, *Inverser coupe* | clipping plane |
 
 === "Temps (Time)"

@@ -37,6 +37,7 @@ Les raccourcis à lettre suivent la **lettre tapée**, quelle que soit la dispos
 | ++k++ | plan de coupe |
 | ++f++ | brouillard |
 | ++l++ | lampe frontale |
+| ++b++ | fond blanc / sombre |
 | ++m++ | démarrer / arrêter l'enregistrement vidéo libre |
 | ++i++ | capture d'écran PNG |
 | ++h++ | masquer / afficher l'interface |
@@ -75,6 +76,7 @@ Les raccourcis à lettre suivent la **lettre tapée**, quelle que soit la dispos
     | *Lampe frontale* | lumière attachée à la caméra |
     | *Brouillard* | brouillard de distance |
     | *Grille* | grille au sol |
+    | *Fond* | couleur de fond (++b++ : blanc / sombre) |
     | *Coupe*, *Axe de coupe*, *Position coupe*, *Inverser coupe* | plan de coupe |
 
 === "Temps"

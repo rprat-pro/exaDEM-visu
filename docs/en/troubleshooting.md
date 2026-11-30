@@ -17,6 +17,14 @@ icon: lucide/life-buoy
     *Charger un .shp…*. If only some types are spheres, the shape file does not contain those types (the warning
     lists them): use the `RestartShapeFile.shp` written by the same run.
 
+??? question "An STL driver (`register_stl_mesh`) is not shown"
+    - Check that its layer is ticked in *Réglages › Calques*.
+    - If it is declared with a `.shp`, exaDEM writes its vertices only: the `.shp` of the same name must be in the
+      served folder or in the case directory (serve the run directory, not another one). Otherwise the vertices
+      are drawn as plain spheres.
+    - A raw `.stl` is drawn in file coordinates: if it looks shifted or wrongly sized, the `.msp` applies a scale,
+      a centre or a rotation to it. Use the `<name>_<step>.vtk` output instead.
+
 ??? question "A shortcut does not work"
     Letter shortcuts act on the typed letter (layout independent), movement keys on the physical key position.
     Keys are ignored while a text field of the settings panel has the focus: click in the view first.

@@ -85,9 +85,30 @@ the current one.
 
 | Series | Format | Default |
 |---|---|---|
-| `driver_*`, `*cylinder*`, `*wall*`, `*stl*`, `*mesh*` | legacy ASCII `.vtk` polydata, `.vtp` | visible, semi-transparent |
+| drivers and meshes: `driver_*`, and the `<name>_<step>.vtk` exaDEM writes for each `register_stl_mesh` (`box`, `funnel`, `cup`, `punch`…) | legacy ASCII `.vtk` polydata, `.vtp` | visible, semi-transparent |
 | `contact_network_*` | `.pvtp` lines | hidden; coloured by \|fn\| when shown |
-| `obb_*`, `interface_*`, others | `.pvtp`/`.vtp` lines and polygons | hidden |
+| `obb_*`, `interface_*` | `.pvtp`/`.vtp` lines and polygons | hidden |
+| raw STL meshes (`*.stl`) | binary or ASCII STL | visible, unless an output series has the same name |
+
+### STL meshes
+
+exaDEM writes every mesh driver (`register_stl_mesh`) as `<name>_<step>.vtk` in `ParaviewOutputFiles`, already
+scaled, rotated and moved: this is what the viewer shows by default.
+
+- **Drivers declared with a `.shp`** (e.g. a punch or a support made of one segment) are written as their
+  vertices only, without faces or edges. The viewer then looks for the `.shp` of the same name (`punch.shp` for
+  `punch_<step>.vtk`) and draws the edges as tubes, the vertices as spheres and the faces, with the Minkowski
+  radius of the `.shp` (adjustable: *Rayon Minkowski* in the layer). Without the `.shp`, only the vertices are
+  drawn, as spheres.
+- **Raw `.stl` files** are read too (binary or ASCII), as static layers, or as a time series when named
+  `<name>_<step>.stl`. `serve.py` also serves the `.stl` and `.shp` files of the **case directory** (the parent of
+  the run directory, where the `.msp` is), shown as *<name>.stl (dossier du cas)*.
+- *Réglages › Calques › Ajouter un .stl…*, or dropping `.stl` files on the view, adds STL files from the disk.
+
+!!! warning "Raw STL = file coordinates"
+    A raw `.stl` is drawn as it is in the file: the `scale`, `state` (centre, quaternion) and motion of the `.msp`
+    are not applied. For a driver as simulated, use the `<name>_<step>.vtk` output. That is why a raw `.stl` is
+    hidden by default when such an output exists.
 
 !!! note
     Some exaDEM driver files are empty for the first steps (e.g. the rotating drum cylinder before step 50000):

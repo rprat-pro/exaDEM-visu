@@ -33,18 +33,19 @@ function drawOverlay(ctx, W, H, o) {
   const u = H / 720;
   ctx.save();
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  const fg = o.light ? '#15171d' : '#e8eaf0', muted = o.light ? '#3a3f4c' : '#c8ccd8';
+  ctx.shadowColor = o.light ? 'rgba(255,255,255,0.8)' : 'rgba(0,0,0,0.8)';
   ctx.shadowBlur = 4 * u;
-  ctx.fillStyle = '#e8eaf0';
+  ctx.fillStyle = fg;
   ctx.font = `600 ${18 * u}px system-ui, sans-serif`;
   if (o.title) ctx.fillText(o.title, 16 * u, 14 * u);
   ctx.font = `${16 * u}px system-ui, sans-serif`;
-  ctx.fillStyle = '#ffb08a';
+  ctx.fillStyle = o.light ? '#c4501c' : '#ffb08a';
   if (o.subtitle) ctx.fillText(o.subtitle, 16 * u, 38 * u);
   const L = o.legend;
   if (L) {
     const x = 16 * u, w = 240 * u, y = H - 70 * u;
-    ctx.fillStyle = '#e8eaf0';
+    ctx.fillStyle = fg;
     ctx.font = `600 ${14 * u}px system-ui, sans-serif`;
     ctx.fillText(L.title, x, y - 4 * u);
     ctx.shadowBlur = 0;
@@ -54,7 +55,7 @@ function drawOverlay(ctx, W, H, o) {
       for (const v of L.categories) {
         ctx.fillStyle = `rgb(${categorical(v).join(',')})`;
         ctx.fillRect(cx, y + 18 * u, 12 * u, 12 * u);
-        ctx.fillStyle = '#e8eaf0';
+        ctx.fillStyle = fg;
         ctx.fillText(String(v), cx + 16 * u, y + 17 * u);
         cx += 22 * u + ctx.measureText(String(v)).width + 10 * u;
       }
@@ -63,7 +64,7 @@ function drawOverlay(ctx, W, H, o) {
       for (let i = 0; i <= 16; i++) { const k = 3 * Math.round(i * 255 / 16); g.addColorStop(i / 16, `rgb(${t[k]},${t[k + 1]},${t[k + 2]})`); }
       ctx.fillStyle = g;
       ctx.fillRect(x, y + 18 * u, w, 12 * u);
-      ctx.fillStyle = '#c8ccd8';
+      ctx.fillStyle = muted;
       ctx.font = `${12 * u}px system-ui, sans-serif`;
       ctx.fillText(L.min, x, y + 34 * u);
       const tw = ctx.measureText(L.max).width;

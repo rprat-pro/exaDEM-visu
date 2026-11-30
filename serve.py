@@ -5,6 +5,8 @@
 
 <dossier_de_sortie> is the run directory (or its ParaviewOutputFiles / CheckpointFiles
 sub-directory): ParaView outputs (.pvtu...) and/or binary dumps (.dump) + shape file (.shp). The viewer is then available at http://localhost:8000/ .
+The .shp / .stl files of the case directory (the parent of the run directory, where the .msp lives) are also
+served, under "_case/".
 Without a folder, the page lets you pick one from the browser.
 """
 import argparse
@@ -18,7 +20,22 @@ import urllib.parse
 import webbrowser
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-EXTS = (".pvtu", ".pvtp", ".vtu", ".vtp", ".vtk", ".dump", ".shp")
+EXTS = (".pvtu", ".pvtp", ".vtu", ".vtp", ".vtk", ".dump", ".shp", ".stl")
+CASE_EXTS = (".shp", ".stl")
+CASE = "_case/"
+
+
+def is_run_dir(d):
+    return any(os.path.isdir(os.path.join(d, x)) for x in ("ParaviewOutputFiles", "CheckpointFiles"))
+
+
+def case_files(root):
+    """.shp/.stl files of the case directory (parent of a run directory), not recursive"""
+    parent = os.path.dirname(root)
+    if not is_run_dir(root) or parent == root:
+        return []
+    return sorted(f for f in os.listdir(parent)
+                  if f.lower().endswith(CASE_EXTS) and os.path.isfile(os.path.join(parent, f)))
 
 
 def list_files(root):
@@ -28,7 +45,7 @@ def list_files(root):
         for f in files:
             if f.lower().endswith(EXTS):
                 out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
-    return sorted(out)
+    return sorted(out) + [CASE + f for f in case_files(root)]
 
 
 def make_handler(data_root):
@@ -61,6 +78,11 @@ def make_handler(data_root):
             path = urllib.parse.unquote(urllib.parse.urlparse(path).path)
             if data_root and path.startswith("/data/"):
                 rel = posixpath.normpath(path[len("/data/"):]).lstrip("/")
+                if rel.startswith(CASE):
+                    name = rel[len(CASE):]
+                    if name in case_files(data_root):
+                        return os.path.join(os.path.dirname(data_root), name)
+                    return os.path.join(data_root, "__forbidden__")
                 full = os.path.realpath(os.path.join(data_root, rel))
                 if full == data_root or full.startswith(data_root + os.sep):
                     return full
@@ -87,8 +109,7 @@ def main():
         # given ParaviewOutputFiles (or CheckpointFiles): serve the whole run directory, so that
         # dumps, shape files and ParaView outputs are all available
         parent = os.path.dirname(root)
-        if os.path.basename(root) in ("ParaviewOutputFiles", "CheckpointFiles") and any(
-                os.path.isdir(os.path.join(parent, d)) for d in ("ParaviewOutputFiles", "CheckpointFiles")):
+        if os.path.basename(root) in ("ParaviewOutputFiles", "CheckpointFiles") and is_run_dir(parent):
             root = parent
         n = len(list_files(root))
         print(f"Données : {root} ({n} fichiers)")

@@ -91,9 +91,31 @@ ou égal au pas courant.
 
 | Série | Format | Par défaut |
 |---|---|---|
-| `driver_*`, `*cylinder*`, `*wall*`, `*stl*`, `*mesh*` | `.vtk` legacy ASCII, `.vtp` | visible, semi-transparent |
+| drivers et maillages : `driver_*`, et les `<nom>_<pas>.vtk` écrits par exaDEM pour chaque `register_stl_mesh` (`box`, `funnel`, `cup`, `punch`…) | `.vtk` legacy ASCII, `.vtp` | visible, semi-transparent |
 | `contact_network_*` | lignes `.pvtp` | masqué ; coloré par \|fn\| une fois affiché |
-| `obb_*`, `interface_*`, autres | lignes et polygones `.pvtp`/`.vtp` | masqué |
+| `obb_*`, `interface_*` | lignes et polygones `.pvtp`/`.vtp` | masqué |
+| maillages STL bruts (`*.stl`) | STL binaire ou ASCII | visible, sauf si une série de sortie porte le même nom |
+
+### Maillages STL
+
+exaDEM écrit chaque driver maillé (`register_stl_mesh`) sous la forme `<nom>_<pas>.vtk` dans
+`ParaviewOutputFiles`, déjà mis à l'échelle, tourné et déplacé : c'est ce que le visualiseur affiche par défaut.
+
+- **Drivers déclarés avec un `.shp`** (par exemple un poinçon ou un appui fait d'un segment) : exaDEM n'en écrit
+  que les sommets, sans faces ni arêtes. Le visualiseur cherche alors le `.shp` du même nom (`punch.shp` pour
+  `punch_<pas>.vtk`) et dessine les arêtes en tubes, les sommets en sphères et les faces, avec le rayon de
+  Minkowski du `.shp` (réglable : *Rayon Minkowski* dans le calque). Sans `.shp`, seuls les sommets sont
+  dessinés, en sphères.
+- **Les fichiers `.stl` bruts** sont lus aussi (binaires ou ASCII), en calques fixes, ou en série temporelle s'ils
+  s'appellent `<nom>_<pas>.stl`. `serve.py` sert aussi les `.stl` et `.shp` du **dossier du cas** (le parent du
+  dossier de calcul, là où est le `.msp`), affichés comme *<nom>.stl (dossier du cas)*.
+- *Réglages › Calques › Ajouter un .stl…*, ou un glisser-déposer de fichiers `.stl` sur la vue, ajoute des STL
+  depuis le disque.
+
+!!! warning "STL brut = coordonnées du fichier"
+    Un `.stl` brut est dessiné tel qu'il est dans le fichier : l'échelle (`scale`), l'état (`state` : centre,
+    quaternion) et le mouvement du `.msp` ne sont pas appliqués. Pour voir le driver tel que simulé, utiliser la
+    sortie `<nom>_<pas>.vtk`. C'est pourquoi un `.stl` brut est masqué par défaut quand cette sortie existe.
 
 !!! note
     Certains fichiers de drivers d'exaDEM sont vides pendant les premiers pas (par exemple le cylindre du tambour

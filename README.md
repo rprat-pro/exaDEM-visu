@@ -35,6 +35,7 @@ The application interface is in French; the [documentation](https://rprat-pro.gi
 | `G` | change the coloured field |
 | `K` | clipping plane (adjustable in the panel) |
 | `F` · `L` | fog · headlamp |
+| `B` | white / dark background (any colour in *Vue › Fond*) |
 | `I` | PNG screenshot |
 | `M` | start / stop free video recording |
 | `H` | hide the interface |
@@ -74,7 +75,9 @@ Particle sources (choose in *Réglages › Données › Particules* — Settings
 
 Other files:
 
-- The other `<name>_<step>.(pvtp|vtp|vtu|vtk)` series become toggleable layers: drivers (ASCII `.vtk`), contact network (coloured by |fn|), OBB, interfaces…
+- The other `<name>_<step>.(pvtp|vtp|vtu|vtk)` series become toggleable layers: drivers and STL meshes (ASCII `.vtk`), contact network (coloured by |fn|), OBB, interfaces…
+- Mesh drivers declared with a `.shp` are written by exaDEM as vertices only: the viewer takes edges, faces and Minkowski radius from the `.shp` of the same name (e.g. `punch.shp` for `punch_<step>.vtk`).
+- Raw `.stl` files (binary or ASCII) are read as layers too, drawn in file coordinates (the `.msp` scale/state/motion is not applied). `serve.py` also serves the `.stl`/`.shp` of the case directory (parent of the run directory); more STL files can be added from disk (*Calques › Ajouter un .stl…* or drag and drop).
 
 ## Rendering spheropolyhedra
 

@@ -69,3 +69,4 @@ domaine quand la boîte est comprimée ou cisaillée.
 | *Lampe frontale* (++l++) | lumière attachée à la caméra, utile à l'intérieur des empilements |
 | *Brouillard* (++f++) | indice de profondeur dans les grands domaines |
 | *Grille* | grille au sol sous les particules |
+| *Fond* (++b++) | couleur de fond ; ++b++ bascule blanc / sombre (pratique pour les présentations et les articles). Le texte sur la vue, la grille et l'incrustation des films s'adaptent ; le choix est mémorisé par le navigateur |

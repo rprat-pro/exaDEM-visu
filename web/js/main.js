@@ -18,6 +18,25 @@ renderer.localClippingEnabled = true;
 document.body.prepend(renderer.domElement);
 
 const BG = new THREE.Color('#15171d');
+const isLightBackground = () => BG.getHSL({}).l > 0.5;
+
+/** background colour: scene, fog, grid contrast, HUD text colours (body.light) */
+function applyBackground() {
+  BG.set(S.background);
+  try { localStorage.setItem('exadem.background', S.background); } catch { /* private mode */ }
+  if (scene.fog) scene.fog.color.copy(BG);
+  const light = isLightBackground();
+  document.body.classList.toggle('light', light);
+  document.body.style.background = S.background;
+  if (grid) {
+    // grid lines slightly darker (light background) or lighter (dark background) than the background
+    const c1 = BG.clone().offsetHSL(0, 0, light ? -0.28 : 0.2), c2 = BG.clone().offsetHSL(0, 0, light ? -0.14 : 0.08);
+    const g2 = new THREE.GridHelper(grid.userData.diag * 3, 60, c1, c2);
+    grid.geometry.dispose();
+    grid.geometry = g2.geometry;
+    g2.material.dispose();
+  }
+}
 const scene = new THREE.Scene();
 scene.background = BG;
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 1000);
@@ -51,6 +70,7 @@ const S = {
   headlamp: true,
   fog: false,
   grid: true,
+  background: (() => { try { return localStorage.getItem('exadem.background') || '#15171d'; } catch { return '#15171d'; } })(),
   clip: false,
   clipAxis: 'x',
   clipPos: 0,
@@ -111,7 +131,10 @@ let current = null;       // { step, data, mesh }
 let sceneScale = 1, baseSpeed = 1;
 let bboxData = null;
 
+const extraFiles = new Map(); // 'local:<name>' -> File (STL meshes added from disk)
+
 async function resolveFiles(path) {
+  if (extraFiles.has(path)) return [extraFiles.get(path)];
   // parallel files -> their pieces ; serial files -> themselves
   if (/\.p(vtu|vtp)$/i.test(path)) {
     const txt = await source.text(path);
@@ -233,20 +256,48 @@ async function openSource(src) {
   if (!preferred) throw new Error('Aucune série de particules (.pvtu/.vtu ou .dump) trouvée dans ' + src.label);
   particleSeries = preferred;
   if (dumps.length) S.shapeFile = defaultShapeFile(dumps[0]);
-  layers = series.filter((s) => !particleCandidates.includes(s)).map((s) => {
-    const n = s.prefix.toLowerCase();
-    const isDriver = /driver|cylinder|wall|stl|mesh/.test(n);
-    const isContact = /contact/.test(n);
-    return {
-      series: s, name: (s.dir ? s.dir.replace(/ParaviewOutputFiles\/?/, '') : '') + s.prefix,
-      steps: [...s.frames.keys()].sort((a, b) => a - b),
-      visible: isDriver, opacity: isDriver ? 0.35 : 1, color: isContact ? '#ff8040' : isDriver ? '#9aa4b8' : '#c0c0c0',
-      obj: null, path: null, isContact,
-    };
+  const others = series.filter((s) => !particleCandidates.includes(s));
+  layers = others.map((s) => {
+    // a raw .stl next to an output series of the same name (exaDEM writes <stl name>_<step>.vtk, already
+    // scaled / rotated / moved) is only shown on demand
+    const shadowed = s.ext === 'stl' && others.some((o) => o !== s && o.ext !== 'stl' && o.prefix.toLowerCase() === s.prefix.toLowerCase());
+    const name = s.dir === '_case/' ? `${s.prefix}.stl (dossier du cas)`
+      : (s.dir ? s.dir.replace(/ParaviewOutputFiles\/?/, '') : '') + s.prefix + (s.ext === 'stl' ? '.stl' : '');
+    return makeLayer(s, name, shadowed);
   });
   $('splash').classList.add('hidden');
   buildGUI();
   await selectParticleSeries(preferred.key, true);
+}
+
+/** contact networks, OBBs and interfaces are hidden by default; everything else is a driver / wall / mesh */
+function makeLayer(s, name, hidden = false) {
+  const n = s.prefix.toLowerCase();
+  const isContact = /contact/.test(n);
+  const isAux = isContact || /obb|interface/.test(n);
+  return {
+    series: s, name, steps: [...s.frames.keys()].sort((a, b) => a - b),
+    visible: !isAux && !hidden, opacity: isAux ? 1 : 0.35, color: isContact ? '#ff8040' : isAux ? '#c0c0c0' : '#9aa4b8',
+    obj: null, path: null, isContact, flat: s.ext === 'stl', radius: 0, shape: undefined,
+  };
+}
+
+async function addSTLFiles(files) {
+  const added = [];
+  for (const f of files) {
+    if (!/\.stl$/i.test(f.name)) continue;
+    const key = 'local:' + f.name;
+    extraFiles.set(key, f);
+    layerCache.delete(key);
+    const old = layers.findIndex((L) => L.series.key === key);
+    if (old >= 0) { const L = layers[old]; if (L.obj) layerGroup.remove(L.obj); layers.splice(old, 1); }
+    layers.push(makeLayer({ key, prefix: f.name.replace(/\.stl$/i, ''), dir: '', ext: 'stl', frames: new Map([[0, key]]), static: true }, f.name));
+    added.push(f.name);
+  }
+  if (!added.length) { flash('Aucun fichier .stl'); return; }
+  buildGUI();
+  if (current) await updateLayers(steps[frameIndex]);
+  flash(`${added.join(', ')} ajouté${added.length > 1 ? 's' : ''} (tel quel : ni échelle, ni rotation, ni déplacement du .msp)`);
 }
 
 // ============================================================ simulation domain box (dumps)
@@ -418,6 +469,7 @@ async function updateLayers(step) {
     if (L.obj && L.path === path) { L.obj.visible = true; applyLayerStyle(L); continue; }
     let d;
     try { d = await loadLayer(path); } catch (e) { showError(e); continue; }
+    if (!d.tris.length && !d.segs.length && d.position.length && L.shape === undefined) await findLayerShape(L, d);
     if (steps[frameIndex] !== step) return; // stale
     if (L.obj) { layerGroup.remove(L.obj); L.obj.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
     L.obj = buildLayerObject(L, d);
@@ -427,14 +479,81 @@ async function updateLayers(step) {
   }
 }
 
+/**
+ * Drivers registered from a .shp (register_stl_mesh with a shape file) are written by exaDEM as their vertices only,
+ * without faces nor edges. The topology and the Minkowski radius are then taken from the .shp of the same name.
+ */
+async function findLayerShape(L, d) {
+  L.shape = null;
+  const nv = d.position.length / 3;
+  const want = L.series.prefix.toLowerCase() + '.shp';
+  const file = shapeFiles.find((f) => f.split('/').pop().toLowerCase() === want);
+  if (file) {
+    try {
+      const shapes = parseShapes(await source.text(file));
+      const sh = shapes.find((x) => x.name.toLowerCase() === L.series.prefix.toLowerCase()) || shapes[0];
+      if (sh.nv === nv) { L.shape = sh; L.shapeFile = file; L.opacity = 1; } // thin rods: opaque
+    } catch (e) { console.warn(e); }
+  }
+  if (!L.radius) {
+    const b = new THREE.Box3().setFromArray(d.position), diag = b.getSize(new THREE.Vector3()).length();
+    const ref = bboxData ? bboxData.getSize(new THREE.Vector3()).length() : diag;
+    L.radius = L.shape?.radius || Math.max(diag, ref) * 0.004;
+  }
+  if (!L.shape) flash(`${L.name} : sommets seulement (pas de ${want} trouvé) — dessinés en sphères`);
+  buildGUI();
+}
+
+const unitSphere = new THREE.SphereGeometry(1, 16, 12);
+const unitTube = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true).translate(0, 0.5, 0);
+
+function buildSkeleton(L, d, grp) {
+  const P = d.position, nv = P.length / 3, r = L.radius;
+  const mat = () => new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.6, metalness: 0.1 });
+  const M = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  const balls = new THREE.InstancedMesh(unitSphere, mat(), nv);
+  for (let i = 0; i < nv; i++) balls.setMatrixAt(i, M.makeScale(r, r, r).setPosition(P[3 * i], P[3 * i + 1], P[3 * i + 2]));
+  grp.add(balls);
+  const sh = L.shape;
+  if (!sh) return;
+  const E = sh.edges.slice();
+  if (!E.length) for (let f = 0; f < sh.faces.length;) { const k = sh.faces[f]; for (let j = 0; j < k; j++) E.push(sh.faces[f + 1 + j], sh.faces[f + 1 + (j + 1) % k]); f += k + 1; }
+  if (E.length) {
+    const tubes = new THREE.InstancedMesh(unitTube, mat(), E.length / 2);
+    for (let e = 0; e < E.length; e += 2) {
+      v.fromArray(P, 3 * E[e]); w.fromArray(P, 3 * E[e + 1]).sub(v);
+      const len = w.length();
+      q.setFromUnitVectors(Y, w.normalize());
+      tubes.setMatrixAt(e / 2, M.compose(v, q, new THREE.Vector3(r, len, r)));
+    }
+    grp.add(tubes);
+  }
+  if (sh.nf) {
+    // faces pushed outwards by r along their normal (flat parts of the spheropolyhedron)
+    const pos = [];
+    for (let f = 0; f < sh.faces.length;) {
+      const k = sh.faces[f], ids = sh.faces.slice(f + 1, f + 1 + k);
+      const a = new THREE.Vector3().fromArray(P, 3 * ids[0]), b = new THREE.Vector3().fromArray(P, 3 * ids[1]), c = new THREE.Vector3().fromArray(P, 3 * ids[2]);
+      const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      for (const sgn of [1, -1]) for (let j = 1; j < k - 1; j++) for (const id of [ids[0], ids[j], ids[j + 1]]) pos.push(...v.fromArray(P, 3 * id).addScaledVector(n, sgn * r).toArray());
+      f += k + 1;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    grp.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: L.color, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.1 })));
+  }
+}
+
 function buildLayerObject(L, d) {
   const grp = new THREE.Group();
+  if (!d.tris.length && !d.segs.length && d.position.length) buildSkeleton(L, d, grp);
   if (d.tris.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
     g.setIndex(new THREE.BufferAttribute(d.tris, 1));
     g.computeVertexNormals();
-    const m = new THREE.MeshStandardMaterial({ color: L.color, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.1 });
+    const m = new THREE.MeshStandardMaterial({ color: L.color, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.1, flatShading: L.flat });
     grp.add(new THREE.Mesh(g, m));
   }
   if (d.segs.length) {
@@ -502,9 +621,11 @@ function applyUpAxis(placeCamera) {
   scene.fog = S.fog ? new THREE.FogExp2(BG, 2.5 / diag) : null;
   if (grid) { scene.remove(grid); grid.geometry.dispose(); }
   grid = new THREE.GridHelper(diag * 3, 60, 0x4a5060, 0x2a2e38);
+  grid.userData.diag = diag;
   grid.position.set(wb.getCenter(new THREE.Vector3()).x, wb.min.y - grain, wb.getCenter(new THREE.Vector3()).z);
   grid.visible = S.grid;
   scene.add(grid);
+  applyBackground();
   if (placeCamera) {
     const c = wb.getCenter(new THREE.Vector3());
     camera.position.set(c.x + size.x * 0.2, c.y + size.y * 0.15, wb.max.z + Math.max(size.x, size.y) * 0.9);
@@ -552,6 +673,7 @@ function buildGUI() {
   vc.add(S, 'headlamp').name('Lampe frontale (L)').onChange((v) => (headlamp.visible = v)).listen();
   vc.add(S, 'fog').name('Brouillard (F)').onChange(() => applyUpAxis(false)).listen();
   vc.add(S, 'grid').name('Grille').onChange((v) => grid && (grid.visible = v));
+  vc.addColor(S, 'background').name('Fond (B : blanc/sombre)').onChange(applyBackground).listen();
   vc.add(S, 'clip').name('Coupe (K)').onChange(updateClip).listen();
   vc.add(S, 'clipAxis', ['x', 'y', 'z']).name('Axe de coupe').onChange(() => applyUpAxis(false));
   guiClipPos = vc.add(S, 'clipPos', 0, 1, 0.001).name('Position coupe').onChange(updateClip);
@@ -582,16 +704,20 @@ function buildGUI() {
   mc.add({ go: () => toggleLiveRecording() }, 'go').name('⏺ Enregistrement libre (M)');
   mc.close();
 
-  if (layers.length) {
-    const lc = gui.addFolder('Calques');
-    for (const L of layers) {
-      const f = lc.addFolder(L.name);
-      f.add(L, 'visible').name('Visible').onChange(() => updateLayers(steps[frameIndex]));
-      f.add(L, 'opacity', 0.05, 1, 0.05).name('Opacité').onChange(() => applyLayerStyle(L));
-      f.addColor(L, 'color').name('Couleur').onChange(() => applyLayerStyle(L));
-      f.close();
+  const lc = gui.addFolder('Calques');
+  for (const L of layers) {
+    const f = lc.addFolder(L.name);
+    f.add(L, 'visible').name('Visible').onChange(() => updateLayers(steps[frameIndex]));
+    f.add(L, 'opacity', 0.05, 1, 0.05).name('Opacité').onChange(() => applyLayerStyle(L));
+    f.addColor(L, 'color').name('Couleur').onChange(() => applyLayerStyle(L));
+    if (L.shape !== undefined && L.radius) {
+      // vertex-only driver (see findLayerShape): radius of the vertex spheres / edge tubes
+      f.add(L, 'radius', L.radius / 20, L.radius * 20).name(L.shape ? 'Rayon Minkowski' : 'Rayon des sommets').onFinishChange(() => { L.path = null; updateLayers(steps[frameIndex]); });
     }
+    f.close();
   }
+  lc.add({ load: () => $('pick-stl').click() }, 'load').name('Ajouter un .stl…');
+  if (!layers.length) lc.close();
   if (window.innerWidth < 900) gui.close();
 }
 
@@ -718,6 +844,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyP': case 'Enter': togglePlay(); break;
     case 'KeyL': S.headlamp = !S.headlamp; headlamp.visible = S.headlamp; break;
     case 'KeyF': S.fog = !S.fog; applyUpAxis(false); break;
+    case 'KeyB': S.background = isLightBackground() ? '#15171d' : '#ffffff'; applyBackground(); break;
     case 'KeyK': S.clip = !S.clip; updateClip(); break;
     case 'KeyH': document.body.classList.toggle('nohud'); break;
     case 'KeyR': applyUpAxis(true); velocity.set(0, 0, 0); break;
@@ -796,7 +923,7 @@ let exporting = false, cancelExport = false;
 
 function filmOverlay() {
   if (!S.filmOverlay || !current) return null;
-  return { title: source?.label || '', subtitle: `pas ${current.step}`, legend: colorLegend };
+  return { title: source?.label || '', subtitle: `pas ${current.step}`, legend: colorLegend, light: isLightBackground() };
 }
 function renderForFilm() {
   uniforms.uHover.value = -1;
@@ -923,7 +1050,7 @@ function tick() {
   if (live.active) compositor.draw(filmOverlay());
 }
 tick();
-window.__exadem = { renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries, select }; // debug console access
+window.__exadem = { addSTLFiles, renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries, select }; // debug console access
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -932,6 +1059,7 @@ window.addEventListener('resize', () => {
 });
 
 // ============================================================ startup
+$('pick-stl').addEventListener('change', (e) => { addSTLFiles([...e.target.files]).catch(showError); e.target.value = ''; });
 $('pick-shp').addEventListener('change', (e) => { if (e.target.files[0]) loadShapeFileFromDisk(e.target.files[0]); e.target.value = ''; });
 $('pick-folder').addEventListener('change', async (e) => {
   try { await openSource(LocalSource.fromFileList(e.target.files)); } catch (err) { showSplashError(err); }
@@ -939,6 +1067,9 @@ $('pick-folder').addEventListener('change', async (e) => {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
+  // loose .stl files dropped on an open dataset: extra layers (anything else opens a new dataset)
+  const files = [...e.dataTransfer.files];
+  if (current && files.length && files.every((f) => /\.stl$/i.test(f.name))) { addSTLFiles(files).catch(showError); return; }
   try { await openSource(await LocalSource.fromDrop(e.dataTransfer)); } catch (err) { showSplashError(err); }
 });
 function showSplashError(err) { console.error(err); $('splash-error').textContent = err.message; }

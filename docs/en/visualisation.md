@@ -66,3 +66,4 @@ the box is compressed or sheared.
 | *Lampe frontale* (++l++) | light attached to the camera, useful inside packings |
 | *Brouillard* (++f++) | depth cue in large domains |
 | *Grille* | ground grid below the particles |
+| *Fond* (++b++) | background colour; ++b++ toggles white / dark (handy for slides and papers). The text over the view, the grid and the movie overlay adapt to it; the choice is remembered by the browser |
