@@ -5,7 +5,7 @@ icon: lucide/life-buoy
 # Dépannage
 
 ??? question "La page reste vide / *Aucune série de particules trouvée*"
-    Le dossier servi ne contient aucun fichier `exadem_<pas>.pvtu`, `exadem_<pas>.pvtp` ou `.dump`. Passer le
+    Le dossier servi ne contient aucun fichier `exadem_<pas>.pvtu`, `exadem_<pas>.pvtp` / `exacold_<pas>.pvtp` ou `.dump`. Passer le
     dossier du calcul (ou son sous-dossier `ParaviewOutputFiles` / `CheckpointFiles`).
 
 ??? question "Rien ne s'affiche et la console du navigateur parle de three.js ou d'un module"
@@ -25,6 +25,12 @@ icon: lucide/life-buoy
     - Un `.stl` brut est affiché dans les coordonnées du fichier : s'il apparaît décalé ou à la mauvaise taille,
       c'est que le `.msp` lui applique une échelle, un centre ou une rotation. Utiliser la sortie
       `<nom>_<pas>.vtk`.
+
+??? question "Des fichiers d'un autre calcul apparaissent"
+    - Si `serve.py` a été relancé sur un autre dossier pendant que la page était ouverte, la page le détecte (en
+      3 s au plus) et se recharge ; le serveur refuse les requêtes d'une page ouverte sur l'ancien dossier.
+    - Tout le dossier servi est parcouru récursivement : servir le dossier **d'un** calcul (celui qui contient
+      `ParaviewOutputFiles`), pas le dossier du cas qui contient plusieurs calculs.
 
 ??? question "Un raccourci ne marche pas"
     Les raccourcis à lettre agissent sur la lettre tapée (indépendamment de la disposition), les touches de

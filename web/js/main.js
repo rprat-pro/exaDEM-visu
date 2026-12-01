@@ -6,6 +6,7 @@ import { parseParallelSources } from './vtk.js';
 import { parseShapes } from './shapes.js';
 import { COLORMAPS, lut, categorical, gradientCSS } from './colormaps.js';
 import { Compositor, LiveRecorder, exportMovie, canExportMP4, download, GIF_MAX_FPS } from './film.js';
+import { FluidView, fluidFieldOptions, defaultFluidField } from './fluid.js';
 import { uniforms, setClipping, buildParticleObjects, applyColors, setPickMode, disposeParticleObjects, updateSphereLighting } from './particles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,6 +93,26 @@ const S = {
   gifWidth: 640,
   speedExp: 0,
   fov: 75,
+  // fluid (hippoLBM / exaCoLD grids)
+  fluidVisible: true,
+  fluidField: '',
+  fluidColormap: 'viridis',
+  fluidAutoRange: true,
+  fluidMin: 0,
+  fluidMax: 1,
+  fluidSliceX: false, fluidPosX: 0.5,
+  fluidSliceY: false, fluidPosY: 0.5,
+  fluidSliceZ: false, fluidPosZ: 0.5,
+  fluidOpacity: 1,
+  fluidVolume: false,
+  fluidVolumeDensity: 12,
+  fluidVolumeThreshold: 0.1,
+  fluidHideObstacles: true,
+  fluidArrows: true,
+  fluidArrowCount: 3000,
+  fluidArrowScale: 1.5,
+  fluidArrowColor: '#ffffff',
+  fluidBudget: 8,
 };
 
 // ============================================================ worker pool
@@ -136,7 +157,7 @@ const extraFiles = new Map(); // 'local:<name>' -> File (STL meshes added from d
 async function resolveFiles(path) {
   if (extraFiles.has(path)) return [extraFiles.get(path)];
   // parallel files -> their pieces ; serial files -> themselves
-  if (/\.p(vtu|vtp)$/i.test(path)) {
+  if (/\.p(vtu|vtp|vtr)$/i.test(path)) {
     const txt = await source.text(path);
     return parseParallelSources(txt).map((s) => source.ref(normalize(dirname(path) + s)));
   }
@@ -217,7 +238,7 @@ async function selectParticleSeries(key, first = false) {
   if (s.ext === 'dump' && !S.shapeFile && !shapesOverride) S.shapeFile = defaultShapeFile(s);
   cache.clear();
   steps = [...s.frames.keys()].sort((a, b) => a - b);
-  $('dataset').textContent = `${source.label} — ${steps.length} pas de temps (${s.ext === 'dump' ? '.dump' : 'VTU'})`;
+  $('dataset').textContent = `${source.label} — ${steps.length} pas de temps (${s.ext === 'dump' ? '.dump' : s.ext.endsWith('vtp') ? 'sphères VTP' : 'VTU'})`;
   $('timeline-slider').max = steps.length - 1;
   S.filmFrom = 0; S.filmTo = steps.length - 1;
   if (guiFilmFrom) { guiFilmFrom.max(steps.length - 1).updateDisplay(); guiFilmTo.max(steps.length - 1).updateDisplay(); }
@@ -248,15 +269,21 @@ async function openSource(src) {
   const series = findSeries(all);
   shapeFiles = all.filter((f) => /\.shp$/i.test(f)).sort();
   S.shapeFile = ''; shapesKey = null; shapesOverride = null; ensureShapes.warned = false;
-  // particles: .pvtu/.vtu (polyhedra), exadem_*.pvtp/.vtp (sphere simulations, point clouds), .dump
-  const vtus = series.filter((s) => s.ext === 'pvtu' || s.ext === 'vtu' || ((s.ext === 'pvtp' || s.ext === 'vtp') && /exadem/i.test(s.prefix)));
+  // particles: .pvtu/.vtu (polyhedra), <sim>_*.pvtp/.vtp (sphere simulations, point clouds), .dump.
+  // Point-cloud series are particles when named after the code (exaDEM, exaCoLD…) or "particles"/"spheres";
+  // the other .pvtp (contact network, OBB, interfaces, drivers) are layers.
+  const PARTICLE_NAME = /exa(dem|cold)|particle|sphere|grain/i;
+  const vtus = series.filter((s) => s.ext === 'pvtu' || s.ext === 'vtu' || ((s.ext === 'pvtp' || s.ext === 'vtp') && PARTICLE_NAME.test(s.prefix)));
   const dumps = series.filter((s) => s.ext === 'dump');
   particleCandidates = [...vtus, ...dumps];
-  const preferred = vtus.find((s) => /exadem/i.test(s.prefix)) || vtus[0] || dumps.find((s) => /exadem/i.test(s.prefix)) || dumps[0];
-  if (!preferred) throw new Error('Aucune série de particules (.pvtu/.vtu ou .dump) trouvée dans ' + src.label);
+  const preferred = vtus.find((s) => PARTICLE_NAME.test(s.prefix)) || vtus[0] || dumps.find((s) => PARTICLE_NAME.test(s.prefix)) || dumps[0];
+  if (!preferred) throw new Error('Aucune série de particules (.pvtu/.vtu, exadem/exacold_*.pvtp ou .dump) trouvée dans ' + src.label);
   particleSeries = preferred;
   if (dumps.length) S.shapeFile = defaultShapeFile(dumps[0]);
-  const others = series.filter((s) => !particleCandidates.includes(s));
+  // fluid: rectilinear grids (hippoLBM / exaCoLD, ParaviewOutput/hippoLBM_<step>.pvtr)
+  const grids = series.filter((s) => s.ext === 'pvtr' || s.ext === 'vtr');
+  resetFluid(grids.find((s) => /hippo|lbm|fluid/i.test(s.prefix)) || grids[0] || null);
+  const others = series.filter((s) => !particleCandidates.includes(s) && !grids.includes(s));
   layers = others.map((s) => {
     // a raw .stl next to an output series of the same name (exaDEM writes <stl name>_<step>.vtk, already
     // scaled / rotated / moved) is only shown on demand
@@ -460,6 +487,99 @@ async function showFrame(i, first = false) {
   // prefetch
   for (let k = 1; k <= 2; k++) if (i + k < steps.length) loadParticles(steps[i + k]).catch(() => {});
   await updateLayers(step);
+  await updateFluid(step);
+}
+
+// ============================================================ fluid (hippoLBM / exaCoLD)
+// A frame is ~40 bytes per node in ASCII: the worker streams it, drops ghosts and subsamples above
+// S.fluidBudget million nodes; only slices and arrows are drawn (see fluid.js).
+let fluid = null; // { series, steps, cache: Map(path -> Promise<grid>), path, grid }
+const fluidView = new FluidView(world);
+const FLUID_CACHE = 3;
+
+function resetFluid(series) {
+  fluidView.clear(); fluidView.setGrid(null);
+  fluid = series ? { series, steps: [...series.frames.keys()].sort((a, b) => a - b), cache: new Map(), path: null, grid: null } : null;
+  S.fluidField = '';
+  $('colorbar-fluid').classList.add('hidden');
+}
+
+function fluidPathFor(step) {
+  let best = fluid.steps[0];
+  for (const s of fluid.steps) { if (s <= step) best = s; else break; }
+  return fluid.series.frames.get(best);
+}
+
+function loadFluid(path) {
+  const c = fluid.cache;
+  if (c.has(path)) { const p = c.get(path); c.delete(path); c.set(path, p); return p; }
+  const p = (async () => {
+    let whole = null;
+    if (/\.pvtr$/i.test(path)) {
+      const m = (await source.text(path)).match(/WholeExtent\s*=\s*"([^"]*)"/);
+      if (m) whole = m[1].trim().split(/\s+/).map(Number);
+    }
+    const files = await resolveFiles(path);
+    return runJob('grid', files, { whole, budget: S.fluidBudget * 1e6 });
+  })();
+  p.catch(() => c.delete(path));
+  c.set(path, p);
+  while (c.size > FLUID_CACHE) c.delete(c.keys().next().value);
+  return p;
+}
+
+function fluidOptions() {
+  return {
+    visible: S.fluidVisible, field: S.fluidField, colormap: S.fluidColormap, autoRange: S.fluidAutoRange,
+    min: S.fluidMin, max: S.fluidMax, opacity: S.fluidOpacity, hideObstacles: S.fluidHideObstacles,
+    slices: [{ on: S.fluidSliceX, pos: S.fluidPosX }, { on: S.fluidSliceY, pos: S.fluidPosY }, { on: S.fluidSliceZ, pos: S.fluidPosZ }],
+    volume: S.fluidVolume, volumeDensity: S.fluidVolumeDensity, volumeThreshold: S.fluidVolumeThreshold,
+    arrows: S.fluidArrows, arrowCount: S.fluidArrowCount, arrowScale: S.fluidArrowScale, arrowColor: S.fluidArrowColor,
+  };
+}
+
+function redrawFluid() {
+  if (!fluid?.grid) return;
+  fluidView.rebuild(fluidOptions());
+  if (S.fluidAutoRange) { [S.fluidMin, S.fluidMax] = fluidView.range; }
+  const g = fluid.grid, bar = $('colorbar-fluid');
+  bar.classList.toggle('hidden', !S.fluidVisible || !(S.fluidVolume || S.fluidSliceX || S.fluidSliceY || S.fluidSliceZ));
+  const label = Object.entries(fluidFieldOptions(g)).find(([, v]) => v === S.fluidField)?.[0] || S.fluidField;
+  $('cbf-title').textContent = `Fluide : ${label}` + (g.stride > 1 ? ` (1 nœud sur ${g.stride})` : '');
+  $('cbf-grad').style.background = gradientCSS(S.fluidColormap);
+  $('cbf-min').textContent = fmtNum(fluidView.range[0]);
+  $('cbf-max').textContent = fmtNum(fluidView.range[1]);
+}
+const fmtNum = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : (+v.toPrecision(4)).toString());
+
+async function updateFluid(step) {
+  if (!fluid) return;
+  if (!S.fluidVisible) { fluidView.group.visible = false; $('colorbar-fluid').classList.add('hidden'); return; }
+  const path = fluidPathFor(step);
+  if (path !== fluid.path) {
+    let g;
+    const t = setTimeout(() => { $('loading').textContent = 'chargement du fluide…'; $('loading').classList.remove('hidden'); }, 150);
+    try { g = await loadFluid(path); } catch (e) { showError(e); return; } finally { clearTimeout(t); $('loading').classList.add('hidden'); $('loading').textContent = 'chargement…'; }
+    if (steps[frameIndex] !== step) return; // stale
+    const first = !fluid.grid;
+    fluid.grid = g; fluid.path = path;
+    fluidView.setGrid(g);
+    if (first) {
+      S.fluidField = defaultFluidField(g);
+      // default: one slice across the thinnest direction of the domain
+      if (!S.fluidSliceX && !S.fluidSliceY && !S.fluidSliceZ) {
+        const a = g.dims.indexOf(Math.min(...g.dims));
+        S[['fluidSliceX', 'fluidSliceY', 'fluidSliceZ'][a]] = true;
+      }
+      buildGUI();
+    }
+  }
+  redrawFluid();
+  // prefetch the fluid frame of the next particle steps
+  for (let k = 1; k <= 2; k++) {
+    const i = frameIndex + k;
+    if (i < steps.length) { const p = fluidPathFor(steps[i]); if (p !== fluid.path) { loadFluid(p).catch(() => {}); break; } }
+  }
 }
 
 async function updateLayers(step) {
@@ -704,6 +824,33 @@ function buildGUI() {
   mc.add({ go: () => toggleLiveRecording() }, 'go').name('⏺ Enregistrement libre (M)');
   mc.close();
 
+  if (fluid) {
+    const fl = gui.addFolder('Fluide');
+    const redraw = () => redrawFluid();
+    fl.add(S, 'fluidVisible').name('Visible').onChange(() => updateFluid(steps[frameIndex]));
+    if (fluid.grid) fl.add(S, 'fluidField', fluidFieldOptions(fluid.grid)).name('Champ').onChange(redraw);
+    fl.add(S, 'fluidColormap', COLORMAPS.filter((c) => c !== 'catégories')).name('Palette').onChange(redraw);
+    fl.add(S, 'fluidAutoRange').name('Échelle auto').onChange(redraw);
+    fl.add(S, 'fluidMin').name('Min').onFinishChange(() => { S.fluidAutoRange = false; redraw(); }).listen();
+    fl.add(S, 'fluidMax').name('Max').onFinishChange(() => { S.fluidAutoRange = false; redraw(); }).listen();
+    for (const a of ['X', 'Y', 'Z']) {
+      fl.add(S, 'fluidSlice' + a).name('Coupe ' + a).onChange(redraw).listen();
+      fl.add(S, 'fluidPos' + a, 0, 1, 0.001).name('Position ' + a).onChange(redraw);
+    }
+    fl.add(S, 'fluidOpacity', 0.1, 1, 0.05).name('Opacité des coupes').onChange(redraw);
+    fl.add(S, 'fluidVolume').name('Volume (tout le domaine)').onChange(redraw);
+    fl.add(S, 'fluidVolumeDensity', 0.5, 60, 0.5).name('Densité du volume').onChange(redraw);
+    fl.add(S, 'fluidVolumeThreshold', 0, 0.95, 0.01).name('Seuil du volume').onChange(redraw);
+    fl.add(S, 'fluidHideObstacles').name('Masquer obstacles (OBST)').onChange(redraw);
+    fl.add(S, 'fluidArrows').name('Flèches de vitesse').onChange(redraw);
+    fl.add(S, 'fluidArrowCount', 100, 20000, 100).name('Nombre de flèches').onFinishChange(redraw);
+    fl.add(S, 'fluidArrowScale', 0.2, 6, 0.1).name('Taille des flèches').onChange(redraw);
+    fl.addColor(S, 'fluidArrowColor').name('Couleur des flèches').onChange(redraw);
+    fl.add(S, 'fluidBudget', { '1 M': 1, '2 M': 2, '4 M': 4, '8 M': 8, '16 M': 16, '32 M': 32 }).name('Nœuds max (lecture)')
+      .onChange(() => { fluid.cache.clear(); fluid.path = null; updateFluid(steps[frameIndex]); });
+    if (fluid.grid) fl.add({ info: `${fluid.grid.dims.join('×')} nœuds` + (fluid.grid.stride > 1 ? `, 1 sur ${fluid.grid.stride}` : '') }, 'info').name('Grille lue').disable();
+  }
+
   const lc = gui.addFolder('Calques');
   for (const L of layers) {
     const f = lc.addFolder(L.name);
@@ -929,6 +1076,7 @@ function renderForFilm() {
   uniforms.uHover.value = -1;
   camera.updateMatrixWorld();
   updateSphereLighting(camera, sun.position.clone().normalize(), headlamp.visible);
+  fluidView.orient(camera);
   renderer.render(scene, camera);
 }
 function orbitCamera(angle) {
@@ -1046,11 +1194,12 @@ function tick() {
   if (live.active) uniforms.uHover.value = -1;
   camera.updateMatrixWorld();
   updateSphereLighting(camera, sun.position.clone().normalize(), headlamp.visible);
+  fluidView.orient(camera);
   renderer.render(scene, camera);
   if (live.active) compositor.draw(filmOverlay());
 }
 tick();
-window.__exadem = { addSTLFiles, renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries, select }; // debug console access
+window.__exadem = { get fluid() { return fluid; }, fluidView, addSTLFiles, renderer, get layers() { return layers; }, get current() { return current; }, S, camera, world, showFrame, startExport, toggleLiveRecording, selectParticleSeries, select }; // debug console access
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -1078,6 +1227,15 @@ function showSplashError(err) { console.error(err); $('splash-error').textConten
   try {
     if (new URLSearchParams(location.search).has('nohelp')) $('help').remove();
     const src = await ServerSource.open();
-    if (src) await openSource(src);
+    if (src) {
+      // serve.py restarted on another folder while this page is open: reload, so that the two runs are never mixed
+      setInterval(async () => {
+        if (source === src && await src.changed()) {
+          flash('Le serveur sert maintenant un autre dossier : rechargement de la page…');
+          setTimeout(() => location.reload(), 1200);
+        }
+      }, 3000);
+      await openSource(src);
+    }
   } catch (err) { showSplashError(err); }
 })();

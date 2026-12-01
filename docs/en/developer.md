@@ -18,6 +18,8 @@ web/js/shapes.js      .shp reader
 web/js/film.js        MP4 (WebCodecs + mp4-muxer) and GIF (gifenc) export, free recording, overlays
 web/js/sources.js     data sources (server / local folder), time series detection
 web/js/colormaps.js   colormaps and categorical colours
+web/js/grid.js        streaming reader of rectilinear grids (.vtr / .pvtr, fluid)
+web/js/fluid.js       fluid slices and velocity arrows
 ```
 
 There is no build step: modules are loaded directly by the browser, three.js through an import map.

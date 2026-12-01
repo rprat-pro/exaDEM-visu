@@ -1,3 +1,4 @@
+import { readRectilinear } from './grid.js';
 // Parsing / geometry building off the main thread.
 import { parseXMLVTK, parseLegacyVTK, inflate } from './vtk.js';
 
@@ -370,7 +371,8 @@ async function buildDump(files, shapes) {
 async function buildPolyData(files) {
   const parts = [];
   for (const f of files) {
-    const name = typeof f === 'string' ? decodeURIComponent(f) : f.name;
+    // file name without the query (?root=…) of server URLs
+    const name = typeof f === 'string' ? decodeURIComponent(new URL(f).pathname) : f.name;
     if (/\.stl$/i.test(name)) { parts.push(parseSTL(await readBuffer(f))); continue; }
     const text = await readText(f);
     if (/\.vtk$/i.test(name)) {
@@ -418,11 +420,21 @@ async function buildPolyData(files) {
   return [{ position, tris, segs, pointData }, transfer];
 }
 
+// ---------- fluid grid (hippoLBM / exaCoLD rectilinear grids) ----------
+async function buildGrid(files, { whole, budget }) {
+  const t0 = performance.now();
+  const g = await readRectilinear(files, { whole, budget });
+  g.ms = Math.round(performance.now() - t0);
+  const transfer = [...g.coords.map((c) => c.buffer), ...Object.values(g.fields).map((f) => f.data.buffer)];
+  return [g, transfer];
+}
+
 self.onmessage = async (ev) => {
   const { id, job, files, shapes } = ev.data;
   try {
     const [result, transfer] = job === 'particles' ? await buildParticles(files)
       : job === 'dump' ? await buildDump(files, shapes)
+      : job === 'grid' ? await buildGrid(files, ev.data)
       : await buildPolyData(files);
     self.postMessage({ id, result }, transfer);
   } catch (err) {

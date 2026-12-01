@@ -35,10 +35,12 @@ where \(\mathbf{c}\) is the centroid of the vertices. This is exact for shapes c
 - Cells **without faces** (spheres, sphere clusters such as `alpha3`) are drawn as one sphere per vertex.
 - Non-convex shapes, or files without a `radius` field, are drawn as faceted polyhedra with dark edges.
 
-### Spheres: `exadem_<step>.pvtp`
+### Spheres: `exadem_<step>.pvtp`, `exacold_<step>.pvtp`
 
 Sphere simulations write point clouds: one point per particle with a `radius` field and point data
 (`velocity`, `orient`, `id`, `type`, `stress`…). Each point is drawn as a sphere of radius `radius`.
+A `.pvtp` series is taken as particles when its name contains `exadem`, `exacold`, `particle`, `sphere` or
+`grain`; the other `.pvtp` series (contact network, OBB, interfaces…) are layers.
 
 ### Dumps: `*.dump` + shape file `.shp`
 
@@ -102,7 +104,9 @@ scaled, rotated and moved: this is what the viewer shows by default.
   drawn, as spheres.
 - **Raw `.stl` files** are read too (binary or ASCII), as static layers, or as a time series when named
   `<name>_<step>.stl`. `serve.py` also serves the `.stl` and `.shp` files of the **case directory** (the parent of
-  the run directory, where the `.msp` is), shown as *<name>.stl (dossier du cas)*.
+  the run directory, where the `.msp` is), shown as *<name>.stl (dossier du cas)* — only those referenced by the
+  `.msp` of this run (the one whose `io_config › dir_name` is the served directory, and the `.msp` it includes):
+  meshes of the other configurations of the same case are not offered.
 - *Réglages › Calques › Ajouter un .stl…*, or dropping `.stl` files on the view, adds STL files from the disk.
 
 !!! warning "Raw STL = file coordinates"
@@ -113,6 +117,39 @@ scaled, rotated and moved: this is what the viewer shows by default.
 !!! note
     Some exaDEM driver files are empty for the first steps (e.g. the rotating drum cylinder before step 50000):
     the layer then simply shows nothing.
+
+## Fluid (exaCoLD / hippoLBM)
+
+With exaCoLD (DEM + lattice Boltzmann coupling), the fluid is written by hippoLBM in `ParaviewOutput/` as
+`hippoLBM_<step>.pvtr` (VTK rectilinear grids, one `.vtr` per MPI piece) with the point fields `P` (pressure),
+`U` (velocity) and `OBST`. Serve the run directory (or `ParaviewOutput` itself, the parent is then served): the
+fluid appears in *Réglages › Fluide* and follows the particle time steps (last fluid frame at or before the
+current step).
+
+These files are **big**: about 40 bytes per node in ASCII, i.e. 160 MB per step for 161×65×337 nodes. The viewer
+never draws millions of nodes one by one:
+
+- **Streaming read** in a Web Worker: numbers are parsed while the file downloads (≈ 1 s for 160 MB), the ghost
+  layers are dropped. Only 3 fluid frames are kept in memory, and the next one is prefetched.
+- **Subsampling above a budget**: *Nœuds max (lecture)* (8 million by default). Above it, only one node out of
+  2, 3… per direction is kept while reading (*Grille lue* shows the result).
+- **Slices**: *Coupe X / Y / Z* with their *Position*, coloured by the chosen field (*Champ*: `|U|`, `U x/y/z`,
+  `P`…), *Palette*, *Échelle auto* or *Min*/*Max*, *Opacité*. By default, one slice across the thinnest direction
+  of the domain. Obstacle nodes (`OBST ≠ −1`) are transparent (*Masquer obstacles*).
+- **Whole domain** (*Volume (tout le domaine)*): volume rendering of the same field and colours. The field is
+  packed into an 8-bit 3D texture (3.5 MB for 3.5 M nodes) and drawn as a stack of semi-transparent planes, so the
+  particles and drivers hide it correctly. Values below *Seuil du volume* (fraction of the colour range) are
+  transparent, so that only the active zones show (jets, wakes…); *Densité du volume* sets the opacity
+  (1 − e<sup>−density</sup> through the thinnest dimension of the domain for the top of the range). Slices and
+  volume can be combined.
+- **Velocity arrows** on the slices, subsampled to *Nombre de flèches*, length proportional to \|U\|
+  (*Taille des flèches*, *Couleur des flèches*).
+
+The fluid colour legend is shown above the particle one.
+
+!!! tip "Playing"
+    Each new fluid frame takes about a second to read: playback waits for it. Lower *Nœuds max* does not speed up
+    the read (the whole file is still parsed) but reduces memory and drawing.
 
 ## Shape file format
 

@@ -10,11 +10,21 @@ export class ServerSource {
     if (!j.files?.length) return null;
     const s = new ServerSource(j.files);
     s.label = j.root;
+    s.rootId = j.id || '';
     return s;
   }
   list() { return this.files; }
-  // absolute URL: the worker resolves relative URLs against its own location
-  ref(path) { return new URL('data/' + path.split('/').map(encodeURIComponent).join('/'), location.href).href; }
+  // absolute URL: the worker resolves relative URLs against its own location. ?root= lets the server refuse (409)
+  // requests from a page opened while it was serving another folder.
+  ref(path) {
+    const u = new URL('data/' + path.split('/').map(encodeURIComponent).join('/'), location.href);
+    if (this.rootId) u.searchParams.set('root', this.rootId);
+    return u.href;
+  }
+  /** true when the server now serves another folder (restarted on another run) */
+  async changed() {
+    try { const r = await fetch('api/root', { cache: 'no-store' }); return r.ok && (await r.json()).id !== this.rootId; } catch { return false; }
+  }
   async text(path) { const r = await fetch(this.ref(path)); if (!r.ok) throw new Error(`HTTP ${r.status} ${path}`); return r.text(); }
 }
 
@@ -83,7 +93,7 @@ export function dirname(path) { const i = path.lastIndexOf('/'); return i < 0 ? 
  */
 export function findSeries(paths) {
   const series = new Map();
-  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|vtu|vtp|vtk|dump|stl)$/i;
+  const re = /^(.*?)([^/]*?)_(\d+)\.(pvtu|pvtp|pvtr|vtu|vtp|vtr|vtk|dump|stl)$/i;
   for (const p of paths) {
     const m = p.match(re);
     if (!m) {
@@ -101,6 +111,7 @@ export function findSeries(paths) {
   }
   // drop serial series when a parallel one with the same name exists
   const out = [...series.values()].filter((s) => !(s.ext === 'vtu' && series.has(s.dir + s.prefix + '.pvtu'))
-    && !(s.ext === 'vtp' && series.has(s.dir + s.prefix + '.pvtp')));
+    && !(s.ext === 'vtp' && series.has(s.dir + s.prefix + '.pvtp'))
+    && !(s.ext === 'vtr' && series.has(s.dir + s.prefix + '.pvtr')));
   return out.sort((a, b) => a.key.localeCompare(b.key));
 }

@@ -18,6 +18,8 @@ web/js/shapes.js      lecteur des .shp
 web/js/film.js        export MP4 (WebCodecs + mp4-muxer) et GIF (gifenc), enregistrement libre, incrustations
 web/js/sources.js     sources de données (serveur / dossier local), détection des séries temporelles
 web/js/colormaps.js   palettes et couleurs de catégories
+web/js/grid.js        lecture en flux des grilles rectilignes (.vtr / .pvtr, fluide)
+web/js/fluid.js       coupes du fluide et flèches de vitesse
 ```
 
 Il n'y a pas d'étape de build : les modules sont chargés directement par le navigateur, three.js via une import

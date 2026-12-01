@@ -40,8 +40,9 @@ td { padding: 1px 6px 1px 0; vertical-align: top; }
 td:first-child { color: var(--muted); }
 
 #colorbar { left: 12px; bottom: 64px; width: 240px; }
-#cb-title { font-weight: 600; margin-bottom: 4px; }
-#cb-grad { height: 12px; border-radius: 3px; }
+#colorbar-fluid { left: 12px; bottom: 150px; width: 240px; }
+#cb-title, #cbf-title { font-weight: 600; margin-bottom: 4px; }
+#cb-grad, #cbf-grad { height: 12px; border-radius: 3px; }
 .cb-labels { display: flex; justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 #timeline { z-index: 16; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(720px, calc(100% - 24px));

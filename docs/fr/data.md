@@ -38,11 +38,12 @@ dodécaèdres, clusters symétriques…), approché sinon.
   sommet.
 - Les formes non convexes, ou les fichiers sans champ `radius`, sont dessinés en polyèdres facettés avec arêtes.
 
-### Sphères : `exadem_<pas>.pvtp`
+### Sphères : `exadem_<pas>.pvtp`, `exacold_<pas>.pvtp`
 
 Les simulations de sphères écrivent des nuages de points : un point par particule avec un champ `radius` et des
 données par point (`velocity`, `orient`, `id`, `type`, `stress`…). Chaque point est dessiné en sphère de rayon
-`radius`.
+`radius`. Une série `.pvtp` est prise comme particules quand son nom contient `exadem`, `exacold`, `particle`,
+`sphere` ou `grain` ; les autres séries `.pvtp` (réseau de contacts, OBB, interfaces…) sont des calques.
 
 ### Dumps : `*.dump` + fichier de formes `.shp`
 
@@ -108,7 +109,9 @@ exaDEM écrit chaque driver maillé (`register_stl_mesh`) sous la forme `<nom>_<
   dessinés, en sphères.
 - **Les fichiers `.stl` bruts** sont lus aussi (binaires ou ASCII), en calques fixes, ou en série temporelle s'ils
   s'appellent `<nom>_<pas>.stl`. `serve.py` sert aussi les `.stl` et `.shp` du **dossier du cas** (le parent du
-  dossier de calcul, là où est le `.msp`), affichés comme *<nom>.stl (dossier du cas)*.
+  dossier de calcul, là où est le `.msp`), affichés comme *<nom>.stl (dossier du cas)* — seulement ceux que
+  référence le `.msp` de ce calcul (celui dont `io_config › dir_name` est le dossier servi, et les `.msp` qu'il
+  inclut) : les maillages des autres configurations du même cas ne sont pas proposés.
 - *Réglages › Calques › Ajouter un .stl…*, ou un glisser-déposer de fichiers `.stl` sur la vue, ajoute des STL
   depuis le disque.
 
@@ -120,6 +123,39 @@ exaDEM écrit chaque driver maillé (`register_stl_mesh`) sous la forme `<nom>_<
 !!! note
     Certains fichiers de drivers d'exaDEM sont vides pendant les premiers pas (par exemple le cylindre du tambour
     avant le pas 50000) : le calque n'affiche alors simplement rien.
+
+## Fluide (exaCoLD / hippoLBM)
+
+Avec exaCoLD (couplage DEM + Boltzmann sur réseau), le fluide est écrit par hippoLBM dans `ParaviewOutput/`, sous
+la forme `hippoLBM_<pas>.pvtr` (grilles rectilignes VTK, un `.vtr` par morceau MPI) avec les champs aux nœuds `P`
+(pression), `U` (vitesse) et `OBST`. Servir le dossier du calcul (ou `ParaviewOutput` lui-même, c'est alors le
+parent qui est servi) : le fluide apparaît dans *Réglages › Fluide* et suit les pas de temps des particules
+(dernière image fluide antérieure ou égale au pas courant).
+
+Ces fichiers sont **gros** : environ 40 octets par nœud en ASCII, soit 160 Mo par pas pour 161×65×337 nœuds. Le
+visualiseur ne dessine jamais des millions de nœuds un par un :
+
+- **Lecture en flux** dans un Web Worker : les nombres sont lus pendant le téléchargement (≈ 1 s pour 160 Mo), les
+  mailles fantômes sont retirées. Seules 3 images fluides restent en mémoire, et la suivante est préchargée.
+- **Sous-échantillonnage au-delà d'un budget** : *Nœuds max (lecture)* (8 millions par défaut). Au-delà, un nœud
+  sur 2, 3… par direction est gardé à la lecture (*Grille lue* affiche le résultat).
+- **Coupes** : *Coupe X / Y / Z* avec leur *Position*, colorées par le champ choisi (*Champ* : `|U|`,
+  `U x/y/z`, `P`…), *Palette*, *Échelle auto* ou *Min*/*Max*, *Opacité*. Par défaut, une coupe à travers la
+  direction la plus mince du domaine. Les nœuds obstacles (`OBST ≠ −1`) sont transparents (*Masquer obstacles*).
+- **Tout le domaine** (*Volume (tout le domaine)*) : rendu volumique du même champ, avec les mêmes couleurs. Le
+  champ est rangé dans une texture 3D 8 bits (3,5 Mo pour 3,5 M nœuds) dessinée comme une pile de plans
+  semi-transparents : les particules et les drivers le masquent correctement. Les valeurs sous le *Seuil du
+  volume* (fraction de la plage de couleurs) sont transparentes, pour ne voir que les zones actives (jets,
+  sillages…) ; la *Densité du volume* règle l'opacité (1 − e<sup>−densité</sup> à travers la plus petite
+  dimension du domaine pour le haut de la plage). Coupes et volume se combinent.
+- **Flèches de vitesse** sur les coupes, sous-échantillonnées à *Nombre de flèches*, de longueur proportionnelle
+  à \|U\| (*Taille des flèches*, *Couleur des flèches*).
+
+La légende des couleurs du fluide s'affiche au-dessus de celle des particules.
+
+!!! tip "Lecture"
+    Chaque nouvelle image fluide prend environ une seconde à lire : la lecture l'attend. Baisser *Nœuds max*
+    n'accélère pas la lecture (tout le fichier est quand même parcouru) mais réduit la mémoire et le dessin.
 
 ## Format des fichiers de formes
 

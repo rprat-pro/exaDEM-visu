@@ -5,7 +5,7 @@ icon: lucide/life-buoy
 # Troubleshooting
 
 ??? question "The page stays empty / *Aucune série de particules trouvée*"
-    The served folder contains no `exadem_<step>.pvtu`, `exadem_<step>.pvtp` or `.dump` file. Pass the run
+    The served folder contains no `exadem_<step>.pvtu`, `exadem_<step>.pvtp` / `exacold_<step>.pvtp` or `.dump` file. Pass the run
     directory of the simulation (or its `ParaviewOutputFiles` / `CheckpointFiles` sub-directory).
 
 ??? question "Nothing is displayed and the browser console mentions three.js or a module"
@@ -24,6 +24,12 @@ icon: lucide/life-buoy
       are drawn as plain spheres.
     - A raw `.stl` is drawn in file coordinates: if it looks shifted or wrongly sized, the `.msp` applies a scale,
       a centre or a rotation to it. Use the `<name>_<step>.vtk` output instead.
+
+??? question "Files of another run show up"
+    - If `serve.py` was restarted on another folder while the page was open, the page detects it (within 3 s)
+      and reloads; the server refuses requests from a page opened on the previous folder.
+    - The whole served folder is scanned recursively: serve the folder of **one** run (the one containing
+      `ParaviewOutputFiles`), not the case directory holding several runs.
 
 ??? question "A shortcut does not work"
     Letter shortcuts act on the typed letter (layout independent), movement keys on the physical key position.

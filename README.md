@@ -65,7 +65,7 @@ The video has the size of the window: maximise the browser or go full screen (`F
 Particle sources (choose in *Réglages › Données › Particules* — Settings › Data › Particles — when there are several):
 
 - `exadem_<step>.pvtu`: polyhedra (`VTK_POLYHEDRON` cells, ASCII or zlib binary), with all cell fields (`velocity`, `stress`, `type`, `id`…).
-- `exadem_<step>.pvtp`: sphere simulations (point cloud + `radius` field).
+- `exadem_<step>.pvtp`, `exacold_<step>.pvtp`: sphere simulations (point cloud + `radius` field).
 - `*.dump`: exaNBody/exaDEM binary files (`CheckpointFiles/exadem_<step>.dump`, or a single restart file), **with the `.shp` shape file**.
   - The `.shp` is chosen automatically (preferably `CheckpointFiles/RestartShapeFile.shp`, which exaDEM writes with every shape in type order). Another one can be picked in the list, or loaded from disk (*Charger un .shp…*).
   - A particle's `type` field = index of the shape in the `.shp`. Physical position = `xform · r` (deformed boxes supported), vertices = position + q·(h·v), Minkowski radius = the one of the `.shp`. The rendering is therefore exact, with no estimation.
@@ -73,11 +73,13 @@ Particle sources (choose in *Réglages › Données › Particules* — Settings
   - The physical time is shown next to the step, and the (possibly deformed) domain box is drawn.
   - Dump fields are offered for colouring (`vx,vy,vz` → `velocity`, `orient`, `vrot`, `homothety`, `type`, `id`…).
 
+Fluid (exaCoLD / hippoLBM): `ParaviewOutput/hippoLBM_<step>.pvtr` rectilinear grids (`P`, `U`, `OBST`), shown in *Réglages › Fluide*. These files are big (~160 MB per step): they are streamed in a worker, subsampled above a node budget, and drawn as coloured slices (X/Y/Z) with velocity arrows and/or as a volume rendering of the whole domain (8-bit 3D texture, with a threshold to show only the active zones).
+
 Other files:
 
 - The other `<name>_<step>.(pvtp|vtp|vtu|vtk)` series become toggleable layers: drivers and STL meshes (ASCII `.vtk`), contact network (coloured by |fn|), OBB, interfaces…
 - Mesh drivers declared with a `.shp` are written by exaDEM as vertices only: the viewer takes edges, faces and Minkowski radius from the `.shp` of the same name (e.g. `punch.shp` for `punch_<step>.vtk`).
-- Raw `.stl` files (binary or ASCII) are read as layers too, drawn in file coordinates (the `.msp` scale/state/motion is not applied). `serve.py` also serves the `.stl`/`.shp` of the case directory (parent of the run directory); more STL files can be added from disk (*Calques › Ajouter un .stl…* or drag and drop).
+- Raw `.stl` files (binary or ASCII) are read as layers too, drawn in file coordinates (the `.msp` scale/state/motion is not applied). `serve.py` also serves the `.stl`/`.shp` of the case directory (parent of the run directory) that the run's `.msp` references (the one whose `dir_name` is the run directory); more STL files can be added from disk (*Calques › Ajouter un .stl…* or drag and drop).
 
 ## Rendering spheropolyhedra
 
@@ -101,6 +103,8 @@ web/js/shapes.js      .shp shape file reader
 web/js/film.js        MP4 (WebCodecs + mp4-muxer) and GIF (gifenc) export, free recording, overlays
 web/js/sources.js     data sources (server / local folder), time series detection
 web/js/colormaps.js   colormaps and categorical colours
+web/js/grid.js        streaming reader of rectilinear grids (.vtr / .pvtr, fluid)
+web/js/fluid.js       fluid slices and velocity arrows
 ```
 
 ## Documentation
